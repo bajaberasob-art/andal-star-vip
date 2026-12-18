@@ -1,1 +1,8 @@
 all_code.txt
+
+.env
+instance/
+__pycache__/
+*.log
+logfile
+smart_code.txt

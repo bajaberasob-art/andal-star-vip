@@ -1,0 +1,14 @@
+{% extends 'office.html' %}{% set title='مراجعة البيع #'~sale.id %}
+{% block actions %}<a class="btn alt" href="/admin/sales_report">المبيعات</a>{% endblock %}
+{% block content %}
+<section class="box"><h2>{{sale.package_name}} · {{sale.amount_paid|money}} ر.ي</h2>
+{% if u %}<a href="/admin/statement/{{u.id}}">{{u.full_name}} · {{u.phone}}</a>{% endif %}
+{% if v %}<a href="/admin/stock?vid={{v.id}}#records">كرت #{{v.id}}</a>{% endif %}</section>
+{% if reversal %}<p class="note">تم الاسترجاع {{reversal.created}} · {{reversal.reason}}</p>
+{% elif d and d.paid_at %}<p class="note warn">صُرفت عمولة هذه العملية. راجع التسوية المالية قبل أي إجراء.</p>
+{% elif u and v and v.status=='sold' %}
+<p class="note warn">عطّل الكرت على الراوتر أولًا. يفحص الموقع حالة التعطيل وعدم وجود استهلاك أو وقت استخدام. عند النجاح يعيد المدفوع للمحفظة ويعكس نقاط الشراء والعمولة غير المصروفة. يبقى الكرت خارج التداول.</p>
+<form class="box fields" method="post" data-confirm="تأكيد رد كامل المدفوع إلى المحفظة بعد التحقق؟">{{csrf()}}
+{% if d %}<b class="wide">نقاط ستُسحب {{d.reward}} · المتاح {{u.points}}</b>{% else %}<label class="wide">بيع قديم دون ربط مباشر بالنقاط. راجع الكشف وأدخل عدد نقاط هذا الشراء فقط<input type="number" name="reward" min="0" max="{{u.points}}" required></label>{% endif %}
+<label>السبب<input name="reason" required maxlength="140"></label><label>كلمة مرور الأدمن<input type="password" required name="password" autocomplete="current-password"></label><button class="wide danger" {{'disabled' if d and d.reward>u.points}}>تحقق واسترجع {{sale.amount_paid|money}} ر.ي</button></form>
+{% else %}<p class="note warn">لا يمكن استرجاع هذه العملية بالحالة الحالية.</p>{% endif %}{% endblock %}

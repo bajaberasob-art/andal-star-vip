@@ -1,0 +1,5 @@
+{% extends "office.html" %}{% set title="تعذّر تنفيذ العملية" %}
+{% block content %}<section class="box">
+{% if code==409 %}<h2>تغيّرت حالة السجل</h2><p>راجع آخر حالة قبل تنفيذ أي إجراء آخر.</p>
+{% else %}<h2>راجع المدخلات</h2><p>تحقق من المبلغ والرصيد والحقول المطلوبة وترتيب التواريخ. إذا كانت الصفحة مفتوحة منذ فترة، أعد تحميلها أولًا.</p>{% endif %}
+<div class="bar spaced"><button onclick="history.back()">رجوع</button><a href="/admin/dashboard">الرئيسية</a></div></section>{% endblock %}

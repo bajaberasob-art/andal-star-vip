@@ -1,0 +1,10 @@
+{% extends "office.html" %}{% set title="مستويات الولاء" %}
+{% block content %}
+<p class="note">يتحدد المستوى حسب رصيد النقاط الحالي. تحويل النقاط إلى رصيد قد يغيّر المستوى. لا يؤثر التعديل في المشتريات السابقة. لأن النقطة تساوي ريالًا عند التحويل، يبقى مجموع نقاط الشراء أقل من المبلغ المدفوع بعد الخصومات.</p>
+<form method="post" data-confirm="تطبيق قواعد المستويات الجديدة على كل الزبائن؟">{{csrf()}}
+<div class="grid">{% for name in level_names %}{% set i=loop.index0 %}<section class="box"><div class="split"><h2>{{name}}</h2><a href="/admin/customers?level={{i}}">{{dist[i]}} زبون ←</a></div>
+<div class="fields"><label class="wide">الحد الأدنى للنقاط<input name="p{{i}}" type="number" min="0" max="10000000" value="{{rules[i][0]}}" required {{'readonly' if not i}}></label>
+<label>الخصم %<input type="number" name="d{{i}}" min="0" max="80" value="{{rules[i][1]}}" required></label>
+<label>نقاط إضافية لكل شراء<input type="number" name="b{{i}}" min="0" max="10000" value="{{rules[i][2]}}" required></label></div>
+</section>{% endfor %}</div><button>حفظ المستويات الأربعة</button></form>
+{% endblock %}

@@ -159,6 +159,7 @@
     </div>
   </div>
 
+  {% if team_role(user.id) %}<a href="/workspace" class="block mt-4 p-4 rounded-xl text-center bg-emerald-500/10 text-[var(--accent)]">مساحة العمل · {{ roles[team_role(user.id)] }} ←</a>{% endif %}
   {% if purchases %}
   <div class="mt-6 stagger-2">
     <div class="flex items-center justify-between mb-3 px-1">
@@ -241,7 +242,7 @@
 
       <div class="action-body">
         <div class="w-full h-px bg-white/5 mb-4"></div>
-        <form action="/transfer_balance" method="POST" class="flex flex-col gap-3 pb-2">
+        <form action="/transfer_balance" method="POST" class="flex flex-col gap-3 pb-2"><input type="hidden" name="csrf" value="{{card_csrf()}}">
           <div class="relative">
             <i class="fas fa-phone absolute right-4 top-1/2 -translate-y-1/2 text-[var(--accent)] opacity-60"></i>
             <input type="tel" name="recipient_phone" placeholder="رقم جوال المستلم..." required class="input-royal" dir="ltr" style="text-align: right;">
@@ -321,7 +322,7 @@
     if(typeof playGlassSound === 'function') playGlassSound();
     if(confirm('هل أنت متأكد من طلب سلفة طوارئ (100 ريال) سيتم خصمها من شحنتك القادمة؟')) {
       try {
-        const res = await fetch('/take_salfah', { method: 'POST' });
+        const res = await fetch('/take_salfah', { method: 'POST',headers:{'X-CSRF-Token':'{{card_csrf()}}'} });
         const data = await res.json();
         if(data.success) {
           if(navigator.vibrate) navigator.vibrate([100, 50, 100]);

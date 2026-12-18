@@ -1,6 +1,13 @@
-from flask import Flask, render_template, request, redirect, url_for, session, flash, jsonify, Response, send_from_directory
+import maintenance
+import commerce
+import protection
+import backoffice
+import math
+import os
+import cards
+from flask import Flask, g, render_template, request, redirect, url_for, session, flash, jsonify, Response, send_from_directory
 from sqlalchemy.orm import joinedload
-from sqlalchemy import func, text
+from sqlalchemy import func, text, inspect
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -31,8 +38,9 @@ from webauthn.helpers.parse_authentication_credential_json import parse_authenti
 app = Flask(__name__)
 
 # ================== إعدادات التطبيق والبروكسي ==================
-app.config['SECRET_KEY'] = 'abdullah-voucher-system-2026-final'
-app.config['SQLALCHEMY_DATABASE_URI'] = 'postgresql+psycopg2://postgres.fzhqqhaeygcjvpigqtti:AndalStar2026@aws-1-eu-central-1.pooler.supabase.com:6543/postgres?sslmode=require'
+app.config['SECRET_KEY'] = os.environ['SECRET_KEY']
+app.config['SQLALCHEMY_DATABASE_URI'] = os.environ['DATABASE_URL']
+app.config['SQLALCHEMY_DATABASE_URI'] = app.config['SQLALCHEMY_DATABASE_URI'].replace('postgres://', 'postgresql://', 1)
 app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
     'pool_size': 10,
     'pool_recycle': 1800,
@@ -44,8 +52,8 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
 db = SQLAlchemy(app)
 
 # ================== مفاتيح الإشعارات (VAPID Keys) ==================
-VAPID_PUBLIC_KEY = "BINKXL801WkmNxQZ2PVgJMw2VxLNAT0CNKAjPe-Nhv2JuCE1VJ7WvnAaPGk-skHyVMVsXGTo38THm6L7L7rPiX0"
-VAPID_PRIVATE_KEY = "QFVlQ3cMNjWcs1IgtkjAJwj-HrGGPmrOWEFwMA7JSe8"
+VAPID_PUBLIC_KEY = os.getenv('VAPID_PUBLIC_KEY','')
+VAPID_PRIVATE_KEY = os.getenv('VAPID_PRIVATE_KEY','')
 VAPID_CLAIMS = {
     "sub": "mailto:bajaberasob@gmail.com"
 }
@@ -154,6 +162,8 @@ class FinancialTransaction(db.Model):
 
 # ================== دالة إرسال الإشعارات إلى هواتف الزبائن ==================
 def send_web_push(user_id, title, body, url='/notifications'):
+    if not VAPID_PRIVATE_KEY:
+        return
     devices = UserDevice.query.filter_by(user_id=user_id).all()
     for device in devices:
         try:
@@ -166,7 +176,7 @@ def send_web_push(user_id, title, body, url='/notifications'):
             )
         except WebPushException as ex:
             # إذا مسح الزبون الإذن من المتصفح، يتم حذف جهازه من القاعدة لتخفيف الضغط
-            if ex.response and ex.response.status_code in [404, 410]:
+            if ex.response is not None and ex.response.status_code in [404, 410]:
                 db.session.delete(device)
                 db.session.commit()
         except Exception as e:
@@ -188,21 +198,22 @@ def get_smart_recommendation(user_id):
     return Package.query.first()
                                                                                                   
 def get_user_level(points):
-    if points >= 3000: return "💎 Diamond"                                                            
-    elif points >= 1500: return "🥇 Gold"
-    elif points >= 500: return "🥈 Silver"
-    else: return "🥉 Bronze"
+    return office.names[office.tier(points)]
+
 
 def get_level_discount_and_bonus(level):
-    if level == "💎 Diamond": return 0.15, 50                                                         
-    elif level == "🥇 Gold": return 0.10, 30
-    elif level == "🥈 Silver": return 0.05, 15
-    else: return 0.0, 0
+    _, percent, bonus = office.rules()[office.names.index(level)]
+    return percent / 100, bonus
 
-def add_points_advanced(user, amount_paid, reason="شراء باقة"):                                       
+
+def add_points_advanced(user, amount_paid, reason="شراء باقة", *, paid):
     base_points = int(amount_paid // 10)
     level = get_user_level(user.points)
     level_discount, extra_bonus = get_level_discount_and_bonus(level)
+    # A point currently redeems at one rial. Discounts must not fund a resale loop.
+    cap = max(0, math.ceil(paid) - 1)
+    base_points = min(base_points, cap)
+    extra_bonus = min(extra_bonus, cap - base_points)
     total_points = base_points + extra_bonus
 
     user.points += total_points
@@ -221,33 +232,41 @@ def add_points_advanced(user, amount_paid, reason="شراء باقة"):
         message=f"تم إضافة {total_points} نقطة من {reason}\n(أساسي: {base_points} + مكافأة المستوى: {extra_bonus})"
     )
     db.session.add(notif)
-    # إرسال إشعار فور الحصول على نقاط
-    send_web_push(user.id, "🎉 نقاط جديدة", f"مبروك! تمت إضافة {total_points} نقطة لرصيدك.")
     
     return total_points
 
 # ================== إنشاء القاعدة ==================
+reserve, Supply = cards.install(app, db, Package, Voucher, User)
+office = backoffice.install(app, db, globals())
+security = protection.install(app, db, User, office.audit)
+trade = commerce.install(app, db, globals(), office)
+health = maintenance.install(app, db, globals(), office, security)
+app.jinja_env.globals["push_key"] = VAPID_PUBLIC_KEY
 with app.app_context():
     db.create_all()
 
-    try:
-        with db.engine.begin() as conn:
-            conn.execute(text('ALTER TABLE user ADD COLUMN webauthn_cred_id VARCHAR(250)'))                   
-            conn.execute(text('ALTER TABLE user ADD COLUMN webauthn_public_key VARCHAR(500)'))
-            conn.execute(text('ALTER TABLE user ADD COLUMN webauthn_sign_count INTEGER DEFAULT 0'))
-    except Exception:
-        pass # الحقول موجودة مسبقاً
-                                                                                                      
-    if not User.query.filter_by(phone='admin').first():
+    with db.engine.begin() as conn:
+        columns = {c["name"] for c in inspect(conn).get_columns(User.__tablename__)}
+        for field, definition in (
+            ("webauthn_cred_id", "VARCHAR(250)"),
+            ("webauthn_public_key", "VARCHAR(500)"),
+            ("webauthn_sign_count", "INTEGER DEFAULT 0"),
+        ):
+            if field not in columns:
+                optional = "IF NOT EXISTS " if conn.dialect.name == "postgresql" else ""
+                conn.execute(text(f'ALTER TABLE "user" ADD COLUMN {optional}{field} {definition}'))
+
+    if os.getenv('INITIAL_ADMIN_PASSWORD') and not User.query.filter_by(phone='admin').first():
         admin = User(
             phone='admin',
             full_name='عبدالله الأدمن',
-            password_hash=generate_password_hash('123456'),
+            password_hash=generate_password_hash(os.environ['INITIAL_ADMIN_PASSWORD']),
             role='admin',
             balance=10000,
             points=500
         )                                                                                                 
         db.session.add(admin)
+        db.session.commit()
 
     if not Package.query.first():
         packs = [                                                                                             
@@ -270,24 +289,30 @@ def save_subscription():
     if 'user_id' not in session:
         return jsonify({'status': 'error', 'message': 'غير مصرح به'}), 401
         
-    try:
-        data = request.get_json()
-        if not data or 'subscription' not in data:
-            return jsonify({'status': 'error', 'message': 'بيانات ناقصة'}), 400
-            
-        user_id = session['user_id']
-        sub_json = json.dumps(data['subscription'])
-        
-        existing_device = UserDevice.query.filter_by(user_id=user_id, subscription_json=sub_json).first()
-        if not existing_device:
-            new_device = UserDevice(user_id=user_id, subscription_json=sub_json)
-            db.session.add(new_device)
-            db.session.commit()
-            
-        return jsonify({'status': 'success', 'message': 'تم ربط الجهاز'})
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'status': 'error', 'message': str(e)}), 500
+    if not session.get('card_csrf') or request.headers.get('X-CSRF-Token')!=session.get('card_csrf'):
+        return jsonify(status='error'),400
+    data=request.get_json(silent=True)
+    sub=data.get('subscription') if isinstance(data,dict) else None
+    if not isinstance(sub,dict) or not isinstance(sub.get('endpoint'),str) or not sub['endpoint'].startswith('https://') or not isinstance(sub.get('keys'),dict):
+        return jsonify(status='error'),400
+    encoded=json.dumps(sub,sort_keys=True)
+    if len(encoded)>8192:
+        return jsonify(status='error'),400
+    uid=session['user_id']
+    # A shared browser must receive only the newest account's notifications.
+    match=None
+    for device in UserDevice.query.filter(UserDevice.subscription_json.contains(sub['endpoint'],autoescape=True)).with_for_update():
+        if json.loads(device.subscription_json).get('endpoint')==sub['endpoint']:
+            if match is None:
+                match=device
+            else:
+                db.session.delete(device)
+    match=match or UserDevice()
+    match.user_id=uid
+    match.subscription_json=encoded
+    db.session.add(match)
+    db.session.commit()
+    return jsonify(status='success')
 
 # ================== الروتات الأساسية ==================
 @app.route('/')
@@ -295,30 +320,6 @@ def home():
     if 'user_id' in session:
         return redirect('/admin/dashboard' if session.get('role') == 'admin' else '/dashboard')       
     return redirect('/login')
-
-def login():
-    if request.method == 'POST':
-        user = User.query.filter_by(phone=request.form['phone']).first()
-        if user and check_password_hash(user.password_hash, request.form['password']):
-            session['user_id'] = user.id
-            session['role'] = user.role
-            session['full_name'] = user.full_name
-            flash(f'مرحباً {user.full_name} 👋', 'success')
-            return redirect(url_for('home'))
-        flash('بيانات خاطئة', 'error')                                                                
-    return render_template('login.html')
-@app.route('/login', methods=['GET', 'POST'])
-def login():
-    if request.method == 'POST':
-        user = User.query.filter_by(phone=request.form['phone']).first()
-        if user and check_password_hash(user.password_hash, request.form['password']):
-            session['user_id'] = user.id
-            session['role'] = user.role
-            session['full_name'] = user.full_name
-            flash(f'مرحباً {user.full_name} 👋', 'success')
-            return redirect(url_for('home'))
-        flash('بيانات خاطئة', 'error')                                                                
-    return render_template('login.html')
 
 @app.route('/register', methods=['GET', 'POST'])
 def register():
@@ -401,7 +402,10 @@ def webauthn_login_begin():
         phone = request.json.get('phone')
         user = User.query.filter_by(phone=phone).first()
 
+        if not isinstance(phone,str) or security.blocked(phone):
+            return jsonify(error='انتظر قبل إعادة المحاولة'),429
         if not user or not user.webauthn_cred_id:
+            security.record(user,phone,'passkey','failed')
             return jsonify({'error': 'لم يتم تفعيل البصمة لهذا الحساب.'}), 404                    
         
         rp_id = get_rp_id()
@@ -426,12 +430,13 @@ def webauthn_login_begin():
 def webauthn_login_complete():                                                                        
     try:
         data = request.json
-        user_id = session.get('login_user_id')                                                            
+        user_id = session.pop('login_user_id',None)
         user = db.session.get(User, user_id)                                                                                                                                                                
         
         if not user:                                                                                          
             return jsonify({'error': 'انتهت صلاحية الجلسة'}), 401                                                                                                                                           
             
+        if security.blocked(user.phone):return jsonify(error='انتظر قبل إعادة المحاولة'),429
         credential = parse_authentication_credential_json(data)                                           
         challenge = base64.urlsafe_b64decode(session.get('challenge', ''))
 
@@ -445,17 +450,12 @@ def webauthn_login_complete():
         )                                                                                                 
         user.webauthn_sign_count = verification.new_sign_count
         db.session.commit()                                                                                                                                                                                 
-        session.clear()                                                                                   
-        session['user_id'] = user.id
-        session['role'] = user.role                                                                       
-        session['full_name'] = user.full_name
-                                                                                                          
-        redirect_url = '/admin/dashboard' if user.role == 'admin' else '/dashboard'                       
-        return jsonify({'success': True, 'redirect': redirect_url})
-    except Exception as e:
-        print("=== CRASH IN LOGIN COMPLETE ===")
-        traceback.print_exc()
-        return jsonify({'error': f'فشلت المطابقة: {str(e)}'}), 500
+        return jsonify(success=True,redirect=security.first(user,'passkey'))
+    except Exception:
+        db.session.rollback()
+        if 'user' in locals() and user:
+            security.record(user,user.phone,'passkey','failed')
+        return jsonify(error='تعذر التحقق من البصمة'),400
 
 # ================== بقية الروتات ==================
 @app.route('/dashboard')                                                                          
@@ -488,7 +488,7 @@ def transfer_balance():
         flash('❌ المبلغ غير صحيح', 'error')
         return redirect('/dashboard')
 
-    if amount < 500:
+    if not math.isfinite(amount) or amount < 500 or amount > 100000000 or backoffice.amount(amount) != amount:
         flash('❌ عذراً، الحد الأدنى للتحويل هو 500 ريال', 'error')
         return redirect('/dashboard')
 
@@ -506,17 +506,27 @@ def transfer_balance():
         flash('❌ لا يمكنك تحويل رصيد لنفسك!', 'error')
         return redirect('/dashboard')                                                             
     try:                                                                                                  
-        sender.balance -= amount                                                                          
-        recipient.balance += amount
+        User.query.filter(User.id.in_([sender.id,recipient.id])).order_by(User.id).populate_existing().with_for_update().all()
+        if sender.balance < amount or recipient.role != 'customer':
+            db.session.rollback()
+            flash('الرصيد غير كافٍ أو المستلم غير صالح', 'error')
+            return redirect('/dashboard')
+        sender.balance = backoffice.amount(sender.balance - amount)
+        recipient.balance = backoffice.amount(recipient.balance + amount)
 
-        trans_out = FinancialTransaction(user_id=sender.id, amount=-amount, transaction_type=f'تحويل صادر إلى ({recipient.full_name})')
-        trans_in = FinancialTransaction(user_id=recipient.id, amount=amount, transaction_type=f'تحويل وارد من ({sender.full_name})')                                                                
+        trans_out = FinancialTransaction(user_id=sender.id, amount=-amount, transaction_type=f'تحويل صادر إلى #{recipient.id}')
+        trans_in = FinancialTransaction(user_id=recipient.id, amount=amount, transaction_type=f'تحويل وارد من #{sender.id}')
         db.session.add(trans_out)
         db.session.add(trans_in)
+        office.audit('تحويل صادر', f'{amount:g} ر.ي إلى #{recipient.id}', sender.id)
+        office.audit('تحويل وارد', f'{amount:g} ر.ي من #{sender.id}', recipient.id)
         db.session.commit()
         
         # إرسال إشعار للمستلم
-        send_web_push(recipient.id, "💸 رصيد جديد!", f"وصلك تحويل بمبلغ {amount} ريال من {sender.full_name}")
+        try:
+            send_web_push(recipient.id, "💸 رصيد جديد!", f"وصلك تحويل بمبلغ {amount} ريال من {sender.full_name}")
+        except Exception:
+            app.logger.warning('Transfer notification delivery failed')
 
         flash(f'✅ تم تحويل {amount} ريال بنجاح إلى {recipient.full_name}', 'success')
     except Exception as e:
@@ -527,11 +537,11 @@ def transfer_balance():
 
 @app.route('/spin_wheel', methods=['POST'])
 def spin_wheel():
-    if 'user_id' not in session:
+    if 'user_id' not in session or session.get('role') != 'customer':
         return redirect('/login')
                                                                                                       
-    user = db.session.get(User, session['user_id'])
-    today = datetime.now().strftime("%Y-%m-%d")
+    user = User.query.filter_by(id=session['user_id']).with_for_update().one()
+    today = backoffice.today()
 
     if user.last_spin_date == today:                                                                      
         flash('⏳ لقد استخدمت محاولتك اليوم! عد غداً.', 'error')
@@ -542,27 +552,31 @@ def spin_wheel():
 
     if won_prize.endswith("_points"):
         points = int(won_prize.split("_")[0])
-        user.bonus_points += points                                                                       
+        user.points += points
+        db.session.add(PointsTransaction(user_id=user.id, amount=points, reason='عجلة الحظ'))
         flash(f'🎉 مبروك! كسبت {points} نقطة إضافية.', 'success')
     elif won_prize.endswith("_discount"):
         discount = int(won_prize.split("_")[0])
-        user.active_discount = discount                                                                   
-        flash(f'🎉 مبروك! كسبت خصم {discount}% لعملية شرائك القادمة.', 'success')
+        user.active_discount = max(discount, user.active_discount or 0)
+        flash(f'🎉 مبروك! خصمك {user.active_discount}% لعملية شرائك القادمة.', 'success')
 
+    office.audit("عجلة الحظ", won_prize, user.id)
     user.last_spin_date = today
     db.session.commit()
     return redirect('/dashboard')
 
 @app.route('/take_salfah', methods=['POST'])
 def take_salfah():
-    if 'user_id' not in session:                                                                          
+    if 'user_id' not in session or session.get('role') != 'customer':
         return jsonify({'success': False, 'message': 'يرجى تسجيل الدخول'})
-    user = db.session.get(User, session['user_id'])                                                   
+    user = User.query.filter_by(id=session['user_id']).with_for_update().one()
     if user.debt > 0:                                                                                     
         return jsonify({'success': False, 'message': '❌ لديك دين سابق'})                         
     try:
         user.balance += 100.0                                                                             
         user.debt = 100.0
+        db.session.add(FinancialTransaction(user_id=user.id,amount=100,transaction_type='سلفة'))
+        office.audit('سلفة','100 ر.ي',user.id)
         db.session.commit()
         return jsonify({'success': True})                                                             
     except:
@@ -574,29 +588,24 @@ def buy():
     if 'user_id' not in session or session.get('role') == 'admin':                                        
         return redirect('/login')                                                                 
     user = db.session.get(User, session['user_id'])
-    packages = Package.query.all()
-
+    packages = [p for p in Package.query.all() if not office.hidden(p.id)]
+    router_enabled = app.extensions["router_summary"]()["connected"]
     for p in packages:
-        offer = Offer.query.filter_by(package_id=p.id).first()
-        offer_discount = offer.discount / 100 if offer else 0.0
-        current_level = get_user_level(user.points)
-        level_discount, _ = get_level_discount_and_bonus(current_level)                           
-        p.final_price = round(p.price * (1 - offer_discount) * (1 - level_discount), 1)                   
-        p.discount_info = f"خصم العرض: {offer_discount*100:.0f}% | خصم المستوى ({current_level}): {level_discount*100:.0f}%"
-
-        if offer:                                                                                             
-            p.has_offer = True
-            p.discount_percent = offer.discount
-        else:
-            p.has_offer = False
-            p.discount_percent = 0
-
+        quote = office.quote(user, p)
+        p.final_price = quote.price
+        p.discount_info = quote.detail
+        p.has_offer = quote.effective > 0
+        p.discount_percent = quote.effective
+        cfg = db.session.get(Supply, p.id)
+        p.automatic = router_enabled and cfg and not cfg.paused and cfg.mode != 'manual'
         p.available_count = Voucher.query.filter_by(package_id=p.id, status='available').count()
 
     recommendation = get_smart_recommendation(session['user_id'])
+    if recommendation not in packages:
+        recommendation = None
     return render_template('buy.html', packages=packages, user=user, recommendation=recommendation)                                                                                                 
 
-@app.route('/buy/<int:package_id>', methods=['GET'])
+@app.route('/buy/<int:package_id>', methods=['POST'])
 def purchase(package_id):
     if 'user_id' not in session or session.get('role') == 'admin':                                        
         return redirect('/login')
@@ -607,25 +616,44 @@ def purchase(package_id):
         flash('الباقة غير موجودة!', 'error')
         return redirect('/buy')
                                                                                                       
-    offer = Offer.query.filter_by(package_id=package.id).first()
-    offer_discount = offer.discount / 100 if offer else 0.0                                           
-    current_level = get_user_level(user.points)
-    level_discount, _ = get_level_discount_and_bonus(current_level)
-    final_price = round(package.price * (1 - offer_discount) * (1 - level_discount), 1)
+    if office.hidden(package_id):
+        flash('هذه الباقة غير متاحة للبيع', 'error')
+        return redirect('/buy')
+    quote = office.quote(user, package)
+    final_price = quote.price
+    if 'expected' in request.form and request.form.get('expected', type=float) != final_price:
+        flash('تغيّر السعر، راجعه قبل تأكيد الشراء', 'error')
+        return redirect('/buy')
 
-    if user.balance < final_price:                                                                        
+    if not 0 < final_price <= user.balance:
         flash('❌ رصيدك غير كافي!', 'error')
         return redirect('/buy')
                                                                                                       
     try:
-        voucher = db.session.query(Voucher).filter_by(package_id=package_id, status='available').with_for_update().first()
+        voucher = reserve(package_id)
                                                                                                           
         if not voucher:
             db.session.rollback()
-            flash('❌ لا يوجد كروت متاحة لهذه الباقة', 'error')
+            flash('تعذّر الإصدار أو سبق تنفيذ الطلب. راجع كروتي قبل المحاولة مجددًا.', 'error')
             return redirect('/buy')
 
-        user.balance -= final_price
+        user = User.query.filter_by(id=session['user_id']).populate_existing().with_for_update().one()
+        db.session.refresh(package)
+        db.session.expire_all()
+        g.pop('tiers', None)
+        refreshed = office.quote(user, package)
+        if (user.balance < final_price or refreshed.price != final_price
+                or office.paused(user.id) or office.hidden(package_id)):
+            if voucher.status == 'pending':
+                voucher.status = 'review'
+                office.audit('تعليق إصدار', f'كرت #{voucher.id} · تغيّر الحساب أو السعر', user.id)
+                db.session.commit()
+            else:
+                db.session.rollback()
+            flash('تغيّرت بيانات الحساب أو السعر. لم يتم الخصم.', 'error')
+            return redirect('/buy')
+        user.balance = backoffice.amount(user.balance - final_price)
+        user.active_discount = 0
         voucher.status = 'sold'                                                                           
         voucher.sold_to = user.id
         voucher.sold_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
@@ -636,12 +664,18 @@ def purchase(package_id):
             package_name=package.name,                                                                        
             amount_paid=final_price,
             original_price=package.price,
-            discount_percent=offer.discount if offer else 0
+            discount_percent=refreshed.effective
         )                                                                                                 
         db.session.add(purchase_record)
-        add_points_advanced(user, package.price, f"شراء باقة {package.name}")
+        office.audit('بيع كرت', f'#{voucher.id} · {package.name} · {final_price:g} ر.ي · {refreshed.detail}', user.id)
+        earned = add_points_advanced(user, package.price, f"شراء باقة {package.name}", paid=final_price)
+        trade.capture(purchase_record, earned, refreshed)
         db.session.commit()
 
+        try:
+            send_web_push(user.id, 'نقاط جديدة', f'تمت إضافة {earned} نقطة لرصيدك')
+        except Exception:
+            db.session.rollback()
         flash(f'✅ تم شراء {package.name} بنجاح!', 'success')                                             
         return render_template('voucher_success.html', voucher=voucher, package=package, final_price=final_price)
 
@@ -651,44 +685,36 @@ def purchase(package_id):
         return redirect('/buy')                                                                       
     except Exception as e:
         db.session.rollback()
-        flash('❌ حدث خطأ غير متوقع أثناء المعالجة، لم يتم خصم الرصيد.', 'error')
+        flash('راجع كروتي قبل إعادة الطلب.', 'error')
         return redirect('/buy')
 
 @app.route('/myvouchers')
 def myvouchers():
     if 'user_id' not in session: return redirect('/login')
-    vouchers = Voucher.query.filter_by(sold_to=session['user_id']).order_by(Voucher.id.desc()).all()
+    vouchers = Voucher.query.filter_by(sold_to=session['user_id'],status='sold').order_by(Voucher.id.desc()).all()
     return render_template('myvouchers.html', vouchers=vouchers)
 
 @app.route('/history')
 def history():
     if 'user_id' not in session: return redirect('/login')
     purchases = Purchase.query.filter_by(user_id=session['user_id']).order_by(Purchase.id.desc()).all()
-    return render_template('history.html', purchases=purchases)
+    refunded = {r[0] for r in db.session.query(trade.Reversal.sale).join(Purchase,trade.Reversal.sale==Purchase.id).filter(Purchase.user_id==session['user_id'])}
+    return render_template('history.html', purchases=purchases, refunded=refunded)
 
 @app.route('/offers')                                                                             
 def offers():
     if 'user_id' not in session: return redirect('/login')                                            
-    offers = Offer.query.all()
+    user = db.session.get(User,session['user_id'])
+    offers = []
+    for pack in Package.query.all():
+        if office.hidden(pack.id):
+            continue
+        quote = office.quote(user, pack)
+        if quote.offer:
+            quote.offer.final_price = quote.price
+            offers.append(quote.offer)
     return render_template('offers.html', offers=offers)                                          
 
-@app.route('/admin/delete_offer/<int:id>', methods=['GET', 'POST'])
-def delete_offer(id):
-    if session.get('role') != 'admin':
-        return redirect('/login')
-
-    try:
-        offer = Offer.query.get(id)                                                                       
-        if offer:
-            db.session.delete(offer)
-            db.session.commit()                                                                               
-            flash('✅ تم حذف العرض بنجاح!', 'success')                                                
-    except Exception as e:
-        db.session.rollback()
-        flash('❌ حدث خطأ أثناء الحذف.', 'error')
-
-    return redirect('/admin/offers')
-                                                                                                  
 @app.route('/profile')
 def profile():
     if 'user_id' not in session or session.get('role') == 'admin':
@@ -704,7 +730,7 @@ def profile():
     level = get_user_level(user.points)                                                               
     has_fingerprint = True if user.webauthn_cred_id else False
 
-    return render_template('profile.html', user=user, purchases=purchases[:6], total_spent=total_spent, most_purchased=most_purchased, level=level, has_fingerprint=has_fingerprint)                
+    return render_template('profile.html', user=user, purchases=purchases[:6], total_spent=total_spent, most_purchased=most_purchased, level=level, rank_config=office.rank(user.points), safe_points=office.safe_points(user.points), has_fingerprint=has_fingerprint)
 
 @app.route('/change_password', methods=['POST'])
 def change_password():
@@ -722,129 +748,6 @@ def change_password():
     return redirect('/profile')
 
 # ================== روتات الإدارة ==================                                             
-@app.route('/admin/dashboard')
-def admin_dashboard():
-    if session.get('role') != 'admin': return redirect('/login')
-
-    total_users = User.query.filter_by(role='customer').count()
-    total_sold = Voucher.query.filter_by(status='sold').count()
-    total_available = Voucher.query.filter_by(status='available').count()
-
-    return render_template('admin_dashboard.html',                                                                           
-                           total_users=total_users,
-                           total_sold=total_sold,
-                           total_available=total_available)
-
-@app.route('/admin/customers')
-def customers_list():
-    if session.get('role') != 'admin': return redirect('/login')
-    customers = User.query.filter_by(role='customer').all()
-    total_debt = sum(c.debt for c in customers) if customers else 0
-    total_balance = sum(c.balance for c in customers) if customers else 0
-    return render_template('customers.html', customers=customers, total_debt=total_debt, total_balance=total_balance)
-
-@app.route('/admin/topup_customer/<int:uid>', methods=['POST'])
-def topup_customer(uid):
-    if session.get('role') != 'admin': return redirect('/login')
-
-    user = db.session.get(User, uid)
-    if not user:
-        flash('❌ الزبون غير موجود', 'error')
-        return redirect('/admin/customers')
-
-    try:
-        amount = float(request.form['amount'])
-    except ValueError:
-        flash('❌ المبلغ غير صحيح', 'error')
-        return redirect('/admin/customers')
-
-    try:                                                                                                  
-        debt_paid = 0
-        if user.debt > 0 and amount > 0:
-            debt_paid = min(amount, user.debt)
-            user.debt -= debt_paid
-            amount -= debt_paid
-            trans1 = FinancialTransaction(user_id=user.id, amount=debt_paid, transaction_type='سداد دين')
-            db.session.add(trans1)
-            flash(f'✅ تم خصم {debt_paid} ريال من الدين تلقائياً', 'success')
-
-        if amount > 0:
-            user.balance += amount
-            trans2 = FinancialTransaction(user_id=user.id, amount=amount, transaction_type='إيداع رصيد')                                                                                                        
-            db.session.add(trans2)                                                                            
-            flash(f'✅ تم شحن {amount} ريال لرصيد الزبون', 'success')
-
-        db.session.commit()
-        send_web_push(user.id, "💰 شحن رصيد", f"تم إضافة {amount} ريال لرصيدك في عندل ستار.")
-    except Exception as e:
-        db.session.rollback()
-        flash('❌ فشلت عملية الشحن بسبب خطأ داخلي.', 'error')
-
-    return redirect('/admin/customers')
-
-@app.route('/admin/export_customers')
-def export_customers():
-    if session.get('role') != 'admin':
-        return redirect('/login')
-
-    si = io.StringIO()                                                                                
-    si.write('\ufeff')
-    cw = csv.writer(si)
-    cw.writerow(['المعرف (ID)', 'الاسم الكامل', 'رقم الجوال', 'الرصيد الحالي', 'الديون', 'النقاط', 'تاريخ التسجيل'])
-    customers = User.query.filter_by(role='customer').all()
-    for c in customers:                                                                                   
-        cw.writerow([c.id, c.full_name, c.phone, c.balance, c.debt, c.points, c.created_at])
-
-    output = si.getvalue()                                                                            
-    si.close()
-    return Response(                                                                                      
-        output,
-        mimetype="text/csv",
-        headers={"Content-Disposition": "attachment;filename=AndalStar_Customers.csv"}                
-    )
-
-@app.route('/admin/delete_user/<int:uid>', methods=['GET'])
-def delete_user(uid):
-    if session.get('role') != 'admin':
-        return redirect('/login')
-
-    user = db.session.get(User, uid)
-    if user:
-        try:                                                                                                  
-            Purchase.query.filter_by(user_id=user.id).delete()
-            FinancialTransaction.query.filter_by(user_id=user.id).delete()
-            PointsTransaction.query.filter_by(user_id=user.id).delete()
-            Notification.query.filter_by(user_id=user.id).delete()
-            UserDevice.query.filter_by(user_id=user.id).delete() # تنظيف هواتف الزبون
-
-            db.session.delete(user)
-            db.session.commit()
-            flash(f'✅ تم حذف الزبون {user.full_name} وكافة سجلاته بنجاح!', 'success')
-        except Exception as e:
-            db.session.rollback()
-            flash('❌ حدث خطأ أثناء الحذف.', 'error')
-
-    return redirect('/admin/customers')
-
-@app.route('/admin/give_points', methods=['POST'])
-def admin_give_points():                                                                              
-    if session.get('role') != 'admin': return redirect('/login')
-    user_id = int(request.form['user_id'])
-    points = int(request.form['points'])
-    reason = request.form.get('reason', 'هدية إدارية')
-    try:
-        user = db.session.get(User, user_id)
-        user.points += points
-        trans = PointsTransaction(user_id=user_id, amount=points, reason=reason)                          
-        db.session.add(trans)
-        db.session.commit()
-        send_web_push(user.id, "🎁 هدية إدارية", f"تم منحك {points} نقطة إضافية!")
-        flash(f'✅ تم إعطاء {points} نقطة للعميل', 'success')
-    except:
-        db.session.rollback()
-        flash('❌ حدث خطأ', 'error')
-    return redirect('/admin/customers')
-
 @app.route('/points_history')
 def points_history():
     if 'user_id' not in session: return redirect('/login')
@@ -852,71 +755,24 @@ def points_history():
     transactions = PointsTransaction.query.filter_by(user_id=user.id).order_by(PointsTransaction.created_at.desc()).all()
     return render_template('points_history.html', transactions=transactions, user=user)
 
-@app.route('/convert_points', methods=['POST'])
-def convert_points():
-    if 'user_id' not in session:
-        return jsonify({'success': False, 'message': 'يرجى تسجيل الدخول'})
-
-    user = db.session.get(User, session['user_id'])                                                   
-    if user.points < 100:
-        return jsonify({'success': False, 'message': '❌ ليس لديك نقاط كافية (الحد الأدنى 100 نقطة)'})
-
-    try:
-        riyals = (user.points // 100) * 100
-        user.balance += riyals
-        user.points = user.points % 100
-        db.session.commit()
-
-        return jsonify({
-            'success': True,
-            'message': f'✅ تم تحويل النقاط إلى {riyals} ريال بنجاح!',
-            'new_balance': round(user.balance, 1),
-            'new_points': user.points
-        })
-    except:
-        db.session.rollback()                                                                             
-        return jsonify({'success': False, 'message': 'حدث خطأ غير متوقع'})
-                                                                                                  
-@app.route('/admin/offers')
-def admin_offers():
-    if session.get('role') != 'admin': return redirect('/login')
-    offers = Offer.query.all()
-    return render_template('admin_offers.html', offers=offers)                                    
-
-@app.route('/admin/add_offer', methods=['GET', 'POST'])
-def add_offer():
-    if session.get('role') != 'admin': return redirect('/login')
-    if request.method == 'POST':
-        offer = Offer(
-            title=request.form['title'],
-            slogan=request.form['slogan'],
-            package_id=int(request.form['package_id']),                                                       
-            discount=int(request.form['discount'])
-        )                                                                                                 
-        db.session.add(offer)
-        db.session.commit()
-        
-        # إشعار لكل العملاء بالعرض الجديد (Web Push)
-        users = User.query.filter_by(role='customer').all()
-        for u in users:
-            send_web_push(u.id, f"🔥 عرض جديد: {offer.title}", f"خصم {offer.discount}% لا تفوّت الفرصة!", url="/buy")
-
-        flash('تم إضافة العرض!', 'success')
-        return redirect('/admin/offers')                                                              
-    packages = Package.query.all()
-    return render_template('add_offer.html', packages=packages)
-
 @app.route('/admin/add_package', methods=['GET', 'POST'])
 def add_package():
     if session.get('role') != 'admin': return redirect('/login')
     if request.method == 'POST':
+        name = request.form.get('name', '').strip()
+        price = request.form.get('price', type=float)
+        days = request.form.get('days', type=int)
+        if (not name or len(name)>50 or not price or not 0 < price <= 100000000
+                or backoffice.amount(price)!=price or price<.1 or not days or not 1<=days<=3650
+                or len(request.form.get('desc',''))>200 or Package.query.filter_by(name=name).first()):
+            flash('تحقق من السعر والصلاحية وعدم تكرار الاسم', 'error')
+            return redirect('/admin/add_package')
         p = Package(
-            name=request.form['name'],                                                                        
-            price=float(request.form['price']),
-            validity_days=int(request.form['days']),
+            name=name, price=price, validity_days=days,
             description=request.form.get('desc', '')
         )
         db.session.add(p)
+        office.audit('إنشاء باقة', f'{name} · {price:g}')
         db.session.commit()
         flash('تم إضافة الباقة!', 'success')
         return redirect('/admin/packages')
@@ -925,8 +781,15 @@ def add_package():
 @app.route('/admin/delete_package/<int:pid>', methods=['POST'])
 def delete_package(pid):                                                                              
     if session.get('role') != 'admin': return redirect('/login')                                      
-    p = Package.query.get(pid)                                                                        
+    p = Package.query.filter_by(id=pid).with_for_update().first()
     if p:
+        if Voucher.query.filter_by(package_id=pid).first() or Offer.query.filter_by(package_id=pid).first():
+            flash('هذه الباقة مرتبطة بكروت أو عروض. يمكنك إخفاؤها من المتجر.', 'error')
+            return redirect('/admin/packages')
+        office.ProductState.query.filter_by(pid=pid).delete()
+        trade.Wholesale.query.filter_by(pid=pid).delete()
+        Supply.query.filter_by(package_id=pid).delete()
+        office.audit('حذف باقة', p.name)
         db.session.delete(p)                                                                              
         db.session.commit()
         flash('تم حذف الباقة', 'success')
@@ -939,54 +802,25 @@ def add_voucher():
         try:
             usernames = [u.strip() for u in request.form['usernames'].splitlines() if u.strip()]
             package_id = int(request.form['package_id'])
-            added = 0
-            for username in usernames:
-                if Voucher.query.filter_by(mikrotik_username=username).first():
-                    continue
-                v = Voucher(mikrotik_username=username, mikrotik_password='', package_id=package_id)
-                db.session.add(v)                                                                                 
-                added += 1
+            if not db.session.get(Package, package_id) or not 1 <= len(usernames) <= 5000:
+                raise ValueError()
+            if any(not u.isascii() or not u.isdigit() or len(u)>50 for u in usernames):
+                flash('اكتب رقم كل كرت في سطر مستقل بدون كلمة مرور. لم تُحفظ الدفعة.', 'error')
+                return redirect('/admin/add_voucher')
+            codes = set(usernames)
+            codes.difference_update(row[0] for row in db.session.query(Voucher.mikrotik_username)
+                                    .filter(Voucher.mikrotik_username.in_(codes)))
+            db.session.add_all([Voucher(mikrotik_username=u, package_id=package_id) for u in sorted(codes)])
+            office.audit('توريد يدوي', f'باقة #{package_id} · أضيف {len(codes)} · مكرر {len(usernames)-len(codes)}')
             db.session.commit()
-            flash(f' ✅ تم إضافة {added} كرت بنجاح!', 'success')
-            return redirect('/admin/dashboard')
+            flash(f'أُضيف {len(codes)} كرت. المكرر {len(usernames)-len(codes)}', 'success')
+            return redirect('/admin/stock')
         except Exception as e:                                                                                
             db.session.rollback()
             flash(f'❌ خطأ في الإدخال', 'error')                                                              
             return redirect('/admin/add_voucher')
     packages = Package.query.all()                                                                    
     return render_template('add_voucher.html', packages=packages)
-
-@app.route('/admin/notifications', methods=['GET', 'POST'])
-def admin_notifications():
-    if session.get('role') != 'admin': return redirect('/login')
-    if request.method == 'POST':
-        title = request.form['title']                                                                     
-        message = request.form['message']                                                                 
-        to_all = request.form.get('to_all') == 'on'
-                                                                                                          
-        try:
-            if to_all:
-                users = User.query.filter_by(role='customer').all()
-                for user in users:
-                    notif = Notification(user_id=user.id, title=title, message=message)                               
-                    db.session.add(notif)
-                    send_web_push(user.id, title, message) # بث الهاتف!
-            else:                                                                                                 
-                user_id = int(request.form.get('user_id'))
-                notif = Notification(user_id=user_id, title=title, message=message)
-                db.session.add(notif)                                                                         
-                send_web_push(user_id, title, message) # بث الهاتف!
-            
-            db.session.commit()
-            flash('تم إرسال الإشعار بنجاح (داخل وخارج النظام)!', 'success')
-        except:
-            db.session.rollback()
-            flash('حدث خطأ', 'error')                                                             
-        return redirect('/admin/notifications')                                                       
-        
-    notifications = Notification.query.order_by(Notification.created_at.desc()).all()
-    customers = User.query.filter_by(role='customer').all()
-    return render_template('admin_notifications.html', notifications=notifications, customers=customers)
 
 @app.route('/notifications')
 def customer_notifications():                                                                         
@@ -1004,75 +838,10 @@ def customer_notifications():
 @app.route('/mark_read/<int:nid>')
 def mark_read(nid):                                                                                   
     if 'user_id' not in session: return redirect('/login')
-    notif = Notification.query.get_or_404(nid)
+    notif = Notification.query.filter_by(id=nid, user_id=session["user_id"]).first_or_404()
     notif.is_read = True
     db.session.commit()                                                                               
     return redirect('/notifications')
-
-@app.route('/admin/packages')
-def manage_packages():
-    if session.get('role') != 'admin': return redirect('/login')                                      
-    packages = Package.query.all()
-    return render_template('manage_packages.html', packages=packages)                                                                                                                               
-
-@app.route('/admin/stats')                                                                        
-def admin_stats():
-    if session.get('role') != 'admin': return redirect('/login')
-    revenue = db.session.query(db.func.sum(Purchase.amount_paid)).scalar() or 0
-    sold = Voucher.query.filter_by(status='sold').count()
-    available = Voucher.query.filter_by(status='available').count()
-    users = User.query.filter_by(role='customer').count()
-    return render_template('admin_stats.html', revenue=revenue, sold=sold, available=available, users=users)                                                                                        
-
-@app.route('/admin/stock')                                                                        
-def admin_stock():                                                                                    
-    if session.get('role') != 'admin': return redirect('/login')                                      
-    vouchers = Voucher.query.options(joinedload(Voucher.package)).order_by(Voucher.id.desc()).all()                                                                                                     
-    total = len(vouchers)
-    available = sum(1 for v in vouchers if v.status == 'available')
-    sold = total - available
-    return render_template('admin_stock.html', vouchers=vouchers, total=total, available=available, sold=sold)                                                                                      
-
-@app.route('/admin/statement/<int:uid>')                                                          
-def customer_statement(uid):
-    if session.get('role') != 'admin': return redirect('/login')
-    user = db.session.get(User, uid)                                                                  
-    purchases = Purchase.query.filter_by(user_id=user.id).order_by(Purchase.id.desc()).all()
-    transactions = FinancialTransaction.query.filter_by(user_id=user.id).order_by(FinancialTransaction.id.desc()).all()
-    return render_template('admin_statement.html', user=user, purchases=purchases, transactions=transactions)
-
-@app.route('/admin/sales_report', methods=['GET', 'POST'])                                        
-def admin_sales_report():
-    if session.get('role') != 'admin': return redirect('/login')
-
-    start_date = request.form.get('start_date') or request.args.get('start_date')
-    end_date = request.form.get('end_date') or request.args.get('end_date')                       
-    purchases = []
-    total_revenue = 0
-    total_sales = 0                                                                                   
-    top_package = "لا يوجد"
-                                                                                                      
-    if start_date and end_date:
-        start_filter = f"{start_date} 00:00"
-        end_filter = f"{end_date} 23:59"
-        purchases = Purchase.query.filter(
-            Purchase.purchased_at >= start_filter,                                                            
-            Purchase.purchased_at <= end_filter
-        ).order_by(Purchase.id.desc()).all()
-
-        total_revenue = sum(p.amount_paid for p in purchases)
-        total_sales = len(purchases)
-        if purchases:
-            package_counts = Counter(p.package_name for p in purchases)
-            top_package = package_counts.most_common(1)[0][0]                                     
-            
-    return render_template('admin_sales_report.html',
-                           purchases=purchases,
-                           total_revenue=total_revenue,
-                           total_sales=total_sales,                                                                          
-                           top_package=top_package,                                                                          
-                           start_date=start_date,
-                           end_date=end_date)                                                     
 
 if __name__ == '__main__':                                                                            
     app.run(host='0.0.0.0', port=5000, debug=False)

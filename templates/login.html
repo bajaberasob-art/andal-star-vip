@@ -219,7 +219,7 @@
               {% endif %}
             {% endwith %}
 
-            <form method="POST" id="loginForm">
+            <form method="POST" id="loginForm"><input type="hidden" name="csrf" value="{{card_csrf()}}">
                 <div class="input-group">
                     <input type="text" name="phone" id="phoneInput" class="input-float font-bold tracking-wider" placeholder=" " required dir="ltr" autocomplete="username" style="text-align: right;">
                     <label class="label-float">أدخل رقم الجوال أو اسم المستخدم</label>

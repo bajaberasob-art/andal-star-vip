@@ -1,243 +1,137 @@
-{% extends "base.html" %}
+{% extends "office.html" %}{% set title="مركز الكروت" %}{% block actions %}<a class="btn" href="/admin/reconcile">مطابقة MikroTik</a>{% endblock %}
 {% block content %}
-
 <style>
-    /* ── تأثيرات الظهور السلس ── */
-    .stagger-1 { animation: fadeUp 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) 0.1s both; }
-    .stagger-2 { animation: fadeUp 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) 0.2s both; }
-    .stagger-3 { animation: fadeUp 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) 0.3s both; }
-
-    /* ── كروت الإحصائيات (Stock Radar) ── */
-    .stock-radar {
-        display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 24px;
-    }
-    .radar-card {
-        background: linear-gradient(145deg, var(--bg-card) 0%, rgba(0,0,0,0.2) 100%);
-        backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-        border: 1px solid var(--border); border-top: 1px solid var(--border-bright);
-        border-radius: 20px; padding: 16px; text-align: center;
-        box-shadow: 0 10px 25px rgba(0,0,0,0.2); position: relative; overflow: hidden;
-    }
-    
-    .radar-card.accent { border-color: var(--accent); background: rgba(0,0,0,0.4); }
-    .radar-card.accent::before {
-        content: ''; position: absolute; top: -30px; right: -30px;
-        width: 80px; height: 80px; background: radial-gradient(circle, var(--accent-glow), transparent 70%);
-        pointer-events: none;
-    }
-
-    .radar-val { font-family: 'Cormorant Garamond', serif; font-size: 1.8rem; font-weight: 900; line-height: 1; margin-top: 6px; }
-
-    /* ── شريط الفلترة والبحث ── */
-    .filter-tabs {
-        display: flex; gap: 8px; margin-bottom: 16px; overflow-x: auto;
-        -ms-overflow-style: none; scrollbar-width: none;
-    }
-    .filter-tabs::-webkit-scrollbar { display: none; }
-    
-    .filter-tab {
-        flex-shrink: 0; padding: 10px 20px; border-radius: 16px;
-        background: rgba(255,255,255,0.03); border: 1px solid var(--border);
-        color: var(--text-muted); font-size: 11px; font-weight: 800; cursor: pointer;
-        transition: 0.3s;
-    }
-    .filter-tab.active {
-        background: var(--accent); color: var(--bg-primary);
-        border-color: var(--accent); box-shadow: 0 4px 15px var(--accent-glow);
-    }
-
-    .search-input-wrap { position: relative; margin-bottom: 24px; }
-    .search-input {
-        width: 100%; background: var(--bg-card); border: 1px solid var(--border-bright);
-        border-radius: 20px; padding: 16px 45px 16px 16px; color: var(--text-primary);
-        font-family: 'Cairo', sans-serif; font-size: 13px; outline: none; transition: 0.3s;
-        box-shadow: inset 0 2px 10px rgba(0,0,0,0.2);
-    }
-    .search-input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
-    .search-icon { position: absolute; right: 18px; top: 50%; transform: translateY(-50%); color: var(--accent); opacity: 0.8; }
-
-    /* ── بطاقة الكرت (Voucher Card) بدلاً من الجدول ── */
-    .v-card {
-        background: var(--bg-card); border: 1px solid var(--border);
-        border-radius: 24px; padding: 16px; margin-bottom: 12px;
-        display: flex; justify-content: space-between; align-items: center;
-        box-shadow: 0 5px 15px rgba(0,0,0,0.1); transition: 0.3s;
-    }
-    .v-card:hover { border-color: var(--border-bright); transform: translateY(-2px); }
-
-    .v-status-badge {
-        padding: 4px 12px; border-radius: 10px; font-size: 9px; font-weight: 900;
-        display: inline-flex; items-center; gap: 6px; letter-spacing: 0.1em;
-    }
-    .v-status-available { background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.2); color: #10b981; }
-    .v-status-sold { background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border); color: var(--text-muted); }
-
-    .v-action-btn {
-        width: 36px; height: 36px; border-radius: 12px;
-        background: rgba(255,255,255,0.05); border: 1px solid var(--border);
-        display: flex; align-items: center; justify-content: center;
-        color: var(--text-primary); cursor: pointer; transition: 0.2s;
-    }
-    .v-action-btn:active { transform: scale(0.9); background: var(--accent); color: #000; border-color: var(--accent); }
-
-    /* ── حالة الفراغ ── */
-    .empty-state {
-        padding: 60px 20px; text-align: center;
-        background: var(--bg-card); border: 1px dashed var(--border);
-        border-radius: 32px;
-    }
+.cc *{box-sizing:border-box}.cc a{color:inherit}.cc{color:var(--text-primary);font-size:14px;line-height:1.8;padding-bottom:110px}
+.cc .panel,.cc details{border:1px solid var(--border-bright);border-radius:19px;padding:16px;margin:12px 0;background:var(--bg-card)}
+.cc .hero{background:linear-gradient(125deg,#102f43,#103c40);color:white;border:0}
+.cc h1{font-size:23px;font-weight:900}.cc h2{font-size:17px;font-weight:900;margin-top:24px}
+.cc .line,.cc nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.cc .stats,.cc .fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+.cc .fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cc .stats div{border-radius:13px;background:#829ba319;padding:9px;text-align:center}
+.cc strong{display:block;font:700 23px/1.5 monospace}.cc small,.cc label{font-size:12px;font-weight:600}
+.cc input,.cc select,.cc button,.cc nav a{border:1px solid #829ba355;padding:10px;border-radius:12px;font:inherit;min-width:0;max-width:100%}
+.cc input,.cc select{display:block;width:100%;background:var(--bg-primary);color:var(--text-primary)}
+.cc button,.cc nav a{font-weight:800;cursor:pointer;background:#107463;color:white}
+.cc button:disabled{opacity:.5}.cc .soft,.cc nav a+ a{background:#829ba319;color:inherit}
+.cc summary{cursor:pointer;list-style:none}.cc summary:after{content:"إعداد الربط والدفعات  ＋";color:var(--accent);font-size:12px;font-weight:bold}
+.cc details[open] summary:after{content:"إخفاء الإعدادات  −"}
+.cc .warn{color:#bb6507;background:#ffebc8;padding:3px 9px;border-radius:9px;font-size:12px}
+.cc .pill{color:#075749;background:#bcf5df;border-radius:8px;padding:2px 9px;font-size:12px}
+.cc .record{padding:13px 0;border-top:1px solid #829ba344;overflow-wrap:anywhere}
+.cc .record button{padding:3px 8px;font:700 15px monospace}
+.cc a{text-decoration:underline;text-underline-offset:4px}.cc nav a{text-decoration:none}
+.cc .batch{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end;margin-top:18px}
+.cc .wide{grid-column:1/-1}.cc b{overflow-wrap:anywhere}
 </style>
-
-<div class="px-2 pt-4 pb-24">
-
-    <div class="text-center mb-8 stagger-1">
-        <div class="inline-flex items-center justify-center w-16 h-16 rounded-[1.2rem] bg-[var(--bg-card)] border border-[var(--border-bright)] mb-3 shadow-[0_10px_20px_var(--glow)] rotate-3 hover:rotate-0 transition-transform">
-            <i class="fas fa-warehouse text-2xl text-[var(--accent)] drop-shadow-[0_0_8px_var(--accent-glow)]"></i>
-        </div>
-        <h1 class="text-2xl font-black text-[var(--text-primary)] tracking-tight">إدارة المخزون</h1>
-    </div>
-
-    <div class="stock-radar stagger-2">
-        <div class="radar-card">
-            <p class="text-[9px] text-[var(--text-muted)] font-bold uppercase tracking-widest">المباع</p>
-            <p class="radar-val text-[var(--text-muted)] opacity-50">{{ sold }}</p>
-        </div>
-        <div class="radar-card accent">
-            <p class="text-[9px] text-[var(--accent)] font-bold uppercase tracking-widest">المتاح</p>
-            <p class="radar-val text-[var(--text-primary)]">{{ available }}</p>
-        </div>
-        <div class="radar-card">
-            <p class="text-[9px] text-[var(--text-muted)] font-bold uppercase tracking-widest">الإجمالي</p>
-            <p class="radar-val text-[var(--text-primary)]">{{ total }}</p>
-        </div>
-    </div>
-
-    <div class="stagger-3">
-        <div class="filter-tabs">
-            <button onclick="filterStock('all', this)" class="filter-tab active">الكل</button>
-            <button onclick="filterStock('available', this)" class="filter-tab text-emerald-400">المتاح فقط</button>
-            <button onclick="filterStock('sold', this)" class="filter-tab">المباع فقط</button>
-        </div>
-
-        <div class="search-input-wrap">
-            <i class="fas fa-search search-icon"></i>
-            <input type="text" id="searchInput" class="search-input" placeholder="ابحث بيوزر الكرت أو الباقة..." onkeyup="searchStock()">
-        </div>
-    </div>
-
-    <div id="stockList" class="stagger-4">
-        {% for v in vouchers %}
-        <div class="v-card stock-item" data-status="{{ v.status }}">
-            
-            <div class="flex-1">
-                <div class="flex items-center gap-3 mb-2">
-                    <span class="text-lg font-mono font-black text-[var(--text-primary)] tracking-wider">{{ v.mikrotik_username }}</span>
-                    
-                    {% if v.status == 'available' %}
-                        <div class="v-status-badge v-status-available">
-                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> متاح
-                        </div>
-                    {% else %}
-                        <div class="v-status-badge v-status-sold">
-                            <span class="w-1.5 h-1.5 rounded-full bg-white/20"></span> مباع
-                        </div>
-                    {% endif %}
-                </div>
-
-                <div class="flex items-center gap-4 text-[10px] font-bold text-[var(--text-muted)]">
-                    <span class="flex items-center gap-1.5"><i class="fas fa-tag opacity-50"></i> {{ v.package.name if v.package else 'بدون باقة' }}</span>
-                    {% if v.sold_at %}
-                    <span class="flex items-center gap-1.5 border-r border-[var(--border)] pr-4"><i class="far fa-calendar-check opacity-50"></i> {{ v.sold_at[:10] }}</span>
-                    {% endif %}
-                </div>
-            </div>
-
-            {% if v.status == 'available' %}
-            <div class="flex flex-col gap-2 pl-2 border-r border-[var(--border-bright)] pr-4">
-                <button onclick="copyVoucher('{{ v.mikrotik_username }}')" class="v-action-btn" title="نسخ اليوزر" onmousedown="playGlassSound()">
-                    <i class="fas fa-copy"></i>
-                </button>
-            </div>
-            {% endif %}
-
-        </div>
-        {% else %}
-        <div class="empty-state">
-            <i class="fas fa-server text-4xl text-[var(--text-muted)] opacity-50 mb-4 block"></i>
-            <h3 class="text-lg font-black text-[var(--text-primary)] mb-2">المخزون فارغ تماماً</h3>
-            <p class="text-[11px] text-[var(--text-muted)] px-4 mb-6">لا يوجد أي كروت متاحة أو مباعة في النظام. يجب إضافة كروت جديدة لكي يتمكن الزبائن من الشراء.</p>
-            
-            <a href="/admin/add_voucher" onclick="playGlassSound()" class="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-[var(--accent-light)] to-[var(--accent-dark)] text-white px-6 py-3 rounded-xl font-black text-xs shadow-[0_10px_25px_var(--accent-glow)] active:scale-95 transition-transform">
-                <i class="fas fa-plus"></i> تعبئة المخزون الآن
-            </a>
-        </div>
-        {% endfor %}
-    </div>
-
+{% set modes={'manual':'يدوي','hotspot':'Hotspot','manager':'User Manager'} %}
+{% set states={'available':'متاح','sold':'مباع','pending':'قيد التأكيد','ready':'محجوز','review':'للمراجعة','held':'موقوف','refunded':'مسترجع'} %}
+{% for mode,items in catalog.items() %}<datalist id="list-{{mode}}">{% for item in items %}<option value="{{item}}"></option>{% endfor %}</datalist>{% endfor %}
+<section class="cc" dir="rtl">
+<div class="panel hero">
+<div class="line"><b>حالة الإصدار</b><span class="{{ 'pill' if connected else 'warn' }}">{{ 'الربط مفعّل' if connected else 'الربط متوقف' }}</span></div>
+<small><a href="/admin/mikrotik">إعدادات MikroTik واختبار الاتصال</a>{% if tested %} · آخر حفظ <bdi>{{tested}}</bdi>{% endif %}</small>
+<div class="stats">
+{% for key,label in [('manual','يدوي متاح'),('auto','آلي متاح'),('sold','المباع')] %}
+<div><strong>{{ packages|sum(attribute=key) }}</strong>{{ label }}</div>{% endfor %}
 </div>
-
+<nav><a href="/admin/add_voucher">＋ رفع كروت</a><a href="/admin/packages">الباقات والأسعار</a><a href="#records">السجل ↓</a></nav>
+</div>
+<h2>الإصدار حسب الباقة</h2>
+<small>عند تعذّر الإصدار نستخدم كرتًا جاهزًا من نفس الباقة، ثم الاحتياطي اليدوي.</small>
+{% for p in packages %}
+{% set c=p.cfg %}
+{% set mode=c.mode if c else 'manual' %}
+<details id="pack-{{p.id}}">
+<summary>
+<div class="line"><b>{{ p.name }} · {{ '%g'|format(p.price) }} ر.ي</b><span class="pill">{{ modes[mode] }}{{ ' · متوقف' if c and c.paused }}</span></div>
+{% if mode!='manual' %}<small>{{ c.profile }} {% if c.mb %} · {{ c.mb }} ميجابايت{% endif %}</small>{% endif %}
+<div class="stats"><div>يدوي <b>{{ p.manual }}</b></div><div>آلي <b>{{ p.auto }}</b></div><div>مباع <b>{{ p.sold }}</b></div></div>
+{% if p.manual <= (c.low if c else 5) %}<span class="warn">الاحتياطي {{ 'منتهٍ' if not p.manual else 'منخفض' }}</span>{% endif %}
+{% if p.review %}<span class="warn">للمراجعة {{ p.review }}</span>{% endif %}
+{% if p.pending %}<small>قيد التأكيد {{ p.pending }}</small>{% endif %}
+</summary>
+{% if not c and (100<=p.price<=3000 or p.price in [5000,10000]) %}<small>المقترح لهذه الفئة حسب السعر {{ 'User Manager' if p.price<=3000 else 'Hotspot' }}. اختره وأدخل البروفايل للحفظ.</small>{% endif %}
+<form method="post" action="/admin/stock/{{ p.id }}" class="fields">
+<input type="hidden" name="csrf" value="{{ card_csrf() }}">
+{% if mode=='manual' and suggestions.get(p.id) %}<div class="wide"><p>تعبئة من الكروت السابقة · لن يتغيّر الربط حتى تحفظ</p>
+{% for item in suggestions[p.id] %}<button type="button" class="soft" data-mode="{{item.mode}}" data-profile-name="{{item.profile}}" data-size="{{item.mb}}" onclick="const f=this.form;f.elements.mode.value=this.dataset.mode;f.elements.profile.value=this.dataset.profileName;f.elements.mb.value=this.dataset.size||'';adjust(f.elements.mode)">{{modes[item.mode]}} · {{item.profile}} {% if item.mb %}· {{item.mb}} MB{% endif %} ({{item.count}} كرت)</button>{% endfor %}</div>{% endif %}
+<label class="wide">طريقة الإصدار<select name="mode" onchange="adjust(this)">{% for k,v in modes.items() %}<option value="{{ k }}" {{ 'selected' if k==mode }}>{{ v }}</option>{% endfor %}</select></label>
+<label class="wide" data-profile>اسم البروفايل في المايكروتيك<input dir="ltr" maxlength="64" name="profile" value="{{ c.profile if c else '' }}"></label>
+<small class="wide" data-um>الحجم والمدة من بروفايل User Manager. اختر بروفايل تبدأ صلاحيته عند أول استخدام.</small>
+<label class="wide" data-mb>الحجم بالميجابايت (١ جيجا = ١٠٢٤ ميجا)<input type="number" name="mb" min="1" max="10000000" value="{{ c.mb if c and c.mb else '' }}"></label>
+<label>طول رقم الكرت<input name="digits" type="number" min="9" max="16" required value="{{ c.digits if c else 12 }}"></label>
+<label>تنبيه عند بقاء<input name="low" type="number" min="0" max="5000" required value="{{ c.low if c else 5 }}"></label>
+<label class="wide"><input type="checkbox" style="display:inline;width:auto" name="paused" {{ 'checked' if c and c.paused }}> إيقاف الإصدار الجديد والاكتفاء بالمخزون</label>
+<button class="wide">حفظ إعدادات الباقة</button>
+</form>
+{% if mode!='manual' %}
+<form method="post" action="/admin/stock/{{ p.id }}" class="batch" onsubmit="return false">
+<input type="hidden" name="csrf" value="{{ card_csrf() }}">
+<label>عدد الكروت الاحتياطية<input type="number" name="count" min="1" max="100" value="1" required></label>
+<button class="soft" {{ 'disabled' if not connected or c.paused }}>إصدار دفعة</button><output class="wide" aria-live="polite"></output>
+</form>
+{% endif %}
+<div class="line"><a href="/admin/stock?pid={{ p.id }}#records">سجل الباقة</a><a href="/admin/stock?pid={{ p.id }}&status=review#records">مراجعة الإصدار</a></div>
+</details>
+{% endfor %}
+<div class="panel" id="records">
+<h2 style="margin:0">سجل الكروت والزبائن</h2>
+<form class="fields" action="/admin/stock#records">
+{% if filters.uid or filters.vid %}<div class="wide"><span class="pill">{{'كرت #'~filters.vid if filters.vid else 'زبون #'~filters.uid}}</span> <a href="/admin/stock#records">عرض الكل</a></div><input type="hidden" name="uid" value="{{filters.uid}}"><input type="hidden" name="vid" value="{{filters.vid}}">{% endif %}
+<input class="wide" name="q" placeholder="رقم الكرت أو اسم الزبون أو جواله" value="{{ filters.q }}">
+<select name="pid" aria-label="الباقة"><option value="">كل الباقات</option>{% for p in packages %}<option value="{{p.id}}" {{ 'selected' if p.id==filters.pid }}>{{p.name}}</option>{% endfor %}</select>
+{% for field,label,choices in [('status','كل الحالات',states),('source','كل المصادر',{'auto':'آلي','manual':'يدوي'})] %}
+<select name="{{field}}" aria-label="{{label}}"><option value="">{{label}}</option>{% for k,v in choices.items() %}<option value="{{k}}" {{'selected' if filters[field]==k}}>{{v}}</option>{% endfor %}</select>
+{% endfor %}<button>بحث</button>
+</form>
+{% for v,u,i in rows %}
+<div class="record">
+<div class="line"><b>{{v.package.name if v.package else 'باقة سابقة'}} · {{modes[i.mode] if i else 'يدوي'}}</b><span class="{{'warn' if v.status=='review' else 'pill'}}">{{states.get(v.status,v.status)}}</span></div>
+<div class="line"><button class="soft" dir="ltr" title="إظهار رقم الكرت" data-code="{{v.mikrotik_username}}" onclick="this.textContent=this.dataset.code">•••• {{v.mikrotik_username[-4:]}}</button>
+{% if u %}<a href="/admin/statement/{{u.id}}">{{u.full_name}} · {{u.phone}}</a>{% endif %}</div>
+<small><a href="/admin/reconcile?vid={{v.id}}">مطابقة الكرت #{{v.id}}</a> · {{v.sold_at or ''}} {% if i %}{{i.profile}}{% endif %}</small>
+{% if v.status=='review' %}<small>موقوف عن البيع. طابق الرقم والبروفايل مع الراوتر قبل أي إجراء.</small>{% endif %}
+</div>
+{% else %}لا توجد كروت مطابقة.{% endfor %}
+<div class="line">{% if page>1 %}<a href="{{url_for('admin_stock',page=page-1,**filters)}}#records">السابق</a>{% endif %} صفحة {{page}} {% if more %}<a href="{{url_for('admin_stock',page=page+1,**filters)}}#records">التالي</a>{% endif %}</div>
+</div></section>
 <script>
-    let currentFilterStatus = 'all';
-
-    // ── دالة فلترة الأزرار (متاح/مباع) ──
-    function filterStock(status, btn) {
-        if(typeof playGlassSound === 'function') playGlassSound();
-        
-        // تحديث شكل الأزرار
-        document.querySelectorAll('.filter-tab').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        
-        currentFilterStatus = status;
-        applyFilters();
+document.querySelectorAll('.cc form.batch').forEach(form=>{
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const button=form.querySelector('button'), status=form.querySelector('output');
+  const count=Number(form.elements.count.value);
+  if(button.disabled||!confirm('إصدار '+count+' كرت من الإعدادات المحفوظة؟'))return;
+  button.disabled=true;
+  let done=0;
+  try{
+    while(done<count){
+      status.textContent='جاري إصدار '+(done+1)+' من '+count;
+      const data=new FormData(form);
+      data.set('batch',Array.from(crypto.getRandomValues(new Uint8Array(24)),x=>x.toString(16).padStart(2,'0')).join(''));
+      const r=await fetch(form.action,{method:'POST',body:data,redirect:'error'});
+      if(!r.ok||!(await r.json()).ok)throw Error();
+      done++;
     }
-
-    // ── دالة البحث النصي ──
-    function searchStock() {
-        applyFilters();
-    }
-
-    // ── دالة تطبيق كل الفلاتر (نص + حالة) ──
-    function applyFilters() {
-        const term = document.getElementById('searchInput').value.toLowerCase();
-        const cards = document.querySelectorAll('.stock-item');
-        
-        cards.forEach(card => {
-            const text = card.textContent.toLowerCase();
-            const status = card.dataset.status;
-            
-            const matchSearch = text.includes(term);
-            const matchStatus = (currentFilterStatus === 'all') || (status === currentFilterStatus);
-            
-            if (matchSearch && matchStatus) {
-                card.style.display = 'flex';
-                // إجبار إعادة الأنيميشن
-                void card.offsetWidth; 
-                card.style.animation = 'fadeUp 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) forwards';
-            } else {
-                card.style.display = 'none';
-            }
-        });
-    }
-
-    // ── دالة نسخ اليوزر للأدمن ──
-    function copyVoucher(text) {
-        navigator.clipboard.writeText(text).then(() => {
-            if(navigator.vibrate) navigator.vibrate(50);
-            
-            const container = document.getElementById('toast-container');
-            if(container) {
-                const toast = document.createElement('div');
-                toast.className = 'global-toast success';
-                toast.innerHTML = `<div class="w-8 h-8 rounded-full bg-emerald-500/20 flex items-center justify-center shrink-0"><i class="fas fa-check text-emerald-400 text-lg"></i></div><div><p class="text-white text-sm font-bold">تم نسخ اليوزر بنجاح! 📋</p></div>`;
-                container.appendChild(toast);
-                setTimeout(() => {
-                    toast.style.animation = 'toast-leave 0.5s forwards';
-                    setTimeout(() => toast.remove(), 500);
-                }, 3000);
-            }
-        });
-    }
+    status.textContent='أُضيف '+done+' كرت للمخزون. حدّث الصفحة لعرض الرصيد.';
+  }catch(err){
+    status.textContent='توقّف الإصدار بعد تأكيد '+done+' كرت. راجع السجل قبل إعادة المحاولة.';
+  }finally{button.disabled=false}
+ };
+});
+function reveal(){const node=document.getElementById(location.hash.slice(1));if(node?.tagName==='DETAILS'){node.open=true;node.scrollIntoView()}}
+window.addEventListener('hashchange',reveal);reveal();
+function adjust(select){
+ const f=select.form,m=select.value;
+ f.querySelector('[data-profile]').hidden=m==='manual';
+ f.querySelector('[data-um]').hidden=m!=='manager';
+ f.querySelector('[data-mb]').hidden=m!=='hotspot';
+ f.elements.mb.disabled=m!=='hotspot';
+ f.elements.mb.required=m==='hotspot';
+ f.elements.profile.setAttribute('list','list-'+m);
+ f.elements.profile.required=m!=='manual';
+}
+document.querySelectorAll('.cc select[name=mode]').forEach(adjust);
 </script>
-
 {% endblock %}
-

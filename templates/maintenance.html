@@ -1,0 +1,28 @@
+{% extends 'office.html' %}{% set title='الصيانة والتنبيهات' %}
+{% block actions %}<form method="post">{{csrf()}}<button name="action" value="probe">فحص الراوتر الآن</button></form>{% endblock %}
+{% block content %}
+<section class="box"><div class="split"><h2>حالة الخدمات</h2><a href="/admin/mikrotik">إعداد الاتصال</a></div>
+<div class="item split"><b>قاعدة البيانات</b><span class="pill">استجابة {{elapsed}} ms</span></div>
+<div class="item split">جداول التطبيق<span class="pill {{'warn' if missing}}">{{'ناقص '~missing|length if missing else 'مكتملة'}}</span></div>
+<div class="item split">ربط MikroTik<span class="pill {{'warn' if not connected}}">{{'مفعّل' if connected else 'متوقف'}}</span></div>
+<div class="item split">مفاتيح إشعارات الهاتف<span class="pill {{'warn' if not push}}">{{'موجودة' if push else 'غير مكتملة'}}</span></div>
+<div class="item split">النسخ اليومي<span class="pill {{'warn' if not backup}}">{{'المفتاح موجود' if backup else 'يلزم BACKUP_KEY'}}</span></div></section>
+<h2>التنبيهات الحالية</h2>
+{% for title,detail,link in alerts %}<a class="note warn" href="{{link}}">{{title}} · {{detail}} ←</a>{% else %}<p class="note">لا توجد تنبيهات نشطة.</p>{% endfor %}
+{% if last %}{% set r=last.detail %}
+<div class="split"><h2>آخر قراءة ناجحة</h2><small dir="ltr">{{fmt(last.moment)}}</small></div>
+<div class="metrics">{{kpi('المعالج',r.cpu,'%')}}{{kpi('الذاكرة',r.ram,'%')}}
+{% if r.active is not none %}{{kpi('جلسات Hotspot',r.active)}}{% else %}<div class="tile">تعذر عدّ الجلسات</div>{% endif %}
+{% if r.um is not none %}{{kpi('بروفايلات User Manager',r.um,'نجحت قراءة الخدمة')}}{% else %}<div class="tile">تعذرت قراءة User Manager</div>{% endif %}</div>
+<p>RouterOS <bdi>{{r.version}}</bdi> · مدة التشغيل <bdi>{{r.uptime}}</bdi></p>
+{% endif %}
+<p class="muted">تؤخذ عينة كل خمس دقائق عند وجود نشاط مسجّل. تعذر الوصول من الاستضافة لا يثبت انقطاع الإنترنت لدى الزبائن. عدد الجلسات ليس عدد أشخاص فريدًا.</p>
+<section class="box spaced"><h2>نسخ البيانات المشفّرة</h2>
+<p class="muted">تُحفظ في تخزين الخادم. نزّل نسخة لمكان مستقل واحتفظ بمفتاح التشفير خارج الموقع. لا تعتمد على قرص استضافة مؤقت.</p>
+<form class="fields" method="post">{{csrf()}}<label>كلمة مرور الأدمن<input type="password" name="password" required autocomplete="current-password"></label><button name="action" value="backup" {{'disabled' if not backup}}>إنشاء نسخة الآن</button></form>
+{% if files %}<form class="fields" method="post">{{csrf()}}<label class="wide">النسخ الموجودة · UTC<select name="file" dir="ltr">{% for f in files %}<option>{{f}}</option>{% endfor %}</select></label>
+<label>كلمة مرور الأدمن<input type="password" name="password" required autocomplete="current-password"></label><button name="action" value="download" class="alt">تنزيل الملف المشفّر</button></form>{% endif %}</section>
+<section class="box"><h2>سجل الفحوص والأخطاء</h2>
+{% for e in checks %}<div class="item"><div class="split"><b>{{e.kind}}</b><small dir="ltr">{{fmt(e.moment)}}</small></div>
+<small>{% if e.kind=='قراءة الراوتر' %}CPU {{e.detail.cpu}}% · RAM {{e.detail.ram}}%{% else %}{{e.detail.endpoint or ''}} <bdi>{{e.detail.name or ''}}</bdi>{% endif %}</small></div>{% else %}لا توجد قراءات بعد.{% endfor %}</section>
+{% endblock %}

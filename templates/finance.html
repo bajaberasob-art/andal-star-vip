@@ -1,0 +1,12 @@
+{% extends 'office.html' %}{% set title='المالية والأرباح' %}{% block actions %}{{tools()}}{% endblock %}
+{% block content %}
+<form class="filter box">{{dates()}}<button>تطبيق الفترة</button></form>
+<section class="box feature"><small>صافي الربح المسجّل · {{dates[0] or 'البداية'}} — {{dates[1] or 'الآن'}}</small><p><strong>{{profit|money}}</strong> ر.ي</p>
+<p>المبيعات بعد طرح المرتجعات والعمولات والمصروفات المسجّلة فقط</p></section>
+<div class="metrics">{{kpi('المبيعات',gross,'ر.ي')}}{{kpi('المرتجعات',returns,'ر.ي')}}{{kpi('صافي العمولات',commissions,'ر.ي')}}{{kpi('المصروفات',costs,'ر.ي')}}</div>
+<p class="note">أدخل تكاليف الباقات والتشغيل ضمن المصروفات لتكتمل النتيجة. تُحسب العمولة عند البيع وتُعكس عند الاسترجاع. لا تسجل صرفها مرة ثانية كمصروف. الشحن وسداد الديون خارج المبيعات · {{deposits|money}} ر.ي.</p>
+<details class="box no-print"><summary>＋ تسجيل مصروف اليوم</summary><form method="post" class="fields" data-confirm="تأكيد تسجيل المصروف؟">{{once()}}
+<label>التصنيف<input name="category" maxlength="32" placeholder="اشتراك الإنترنت" required></label>
+<label>المبلغ بالريال<input name="total" type="number" min=".1" max="100000000" step=".1" required></label><label>البيان<input name="memo" maxlength="140" required></label><button>حفظ المصروف</button></form></details>
+<section class="box"><h2>مصروفات الفترة</h2>{% for e in expenses %}<div class="item"><div class="split"><b>{{e.category}} · {{e.total|money}} ر.ي</b><small>{{e.created}} UTC · #{{e.actor}}</small></div>{{e.memo}}</div>{% else %}لا توجد مصروفات مسجّلة.{% endfor %}</section>
+{% endblock %}
