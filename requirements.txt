@@ -5,3 +5,5 @@ gunicorn
 webauthn
 pywebpush
 
+librouteros==4.2.2
+cryptography>=42

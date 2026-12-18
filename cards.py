@@ -1,6 +1,7 @@
 """Card supply and fulfilment. Existing vouchers without an Issue are manual."""
 
-import os
+import mikrotik
+import router_settings
 import secrets
 import time
 from flask import abort, flash, jsonify, redirect, render_template, request, session
@@ -17,18 +18,14 @@ def install(app, db, Package, Voucher, User):
         paused = db.Column(db.Boolean, nullable=False, default=False)
         low = db.Column(db.Integer, nullable=False)
 
-    class Heartbeat(db.Model):
-        id = db.Column(db.Integer, primary_key=True)
-        checked = db.Column(db.BigInteger, nullable=False)
+    active, summary = router_settings.setup(app, db, User)
 
     class Issue(db.Model):
         mode = db.Column(db.String(12), nullable=False)
         mb = db.Column(db.Integer, nullable=False)
         order = db.Column(db.String(48), unique=True)
         created = db.Column(db.BigInteger, nullable=False)
-        claimed = db.Column(db.Boolean, default=False, nullable=False)
         voucher_id = db.Column(db.Integer, db.ForeignKey("voucher.id"), primary_key=True)
-        key = db.Column(db.String(40), unique=True, nullable=False)
         profile = db.Column(db.String(64), nullable=False)
 
     class Receipt(db.Model):
@@ -44,7 +41,14 @@ def install(app, db, Package, Voucher, User):
     def protect():
         if (
             request.endpoint
-            in {"configure_supply", "add_voucher", "add_package", "delete_package", "purchase"}
+            in {
+                "router_settings",
+                "configure_supply",
+                "add_voucher",
+                "add_package",
+                "delete_package",
+                "purchase",
+            }
             and request.method == "POST"
         ):
             if not session.get("card_csrf") or request.form.get("csrf") != session["card_csrf"]:
@@ -52,7 +56,14 @@ def install(app, db, Package, Voucher, User):
 
     @app.after_request
     def private(response):
-        if request.endpoint in {"admin_stock", "sync", "myvouchers", "buy", "offers", "purchase"}:
+        if request.endpoint in {
+            "admin_stock",
+            "configure_supply",
+            "myvouchers",
+            "buy",
+            "offers",
+            "purchase",
+        }:
             response.headers["Cache-Control"] = "private, no-store"
         return response
 
@@ -78,7 +89,6 @@ def install(app, db, Package, Voucher, User):
         db.session.flush()
         job = Issue(
             voucher_id=v.id,
-            key=secrets.token_hex(16),
             profile=cfg.profile,
             mode=cfg.mode,
             mb=cfg.mb,
@@ -88,13 +98,29 @@ def install(app, db, Package, Voucher, User):
         db.session.add(job)
         return v.id
 
-    def online():
-        stamp = db.session.get(Heartbeat, 1)
-        return bool(
-            stamp
-            and stamp.checked > time.time() - 12
-            and len(os.getenv("CARD_BRIDGE_TOKEN", "")) >= 32
+    def direct(cfg, token, connection):
+        vid = enqueue(cfg, token)
+        job = dict(
+            mode=cfg.mode,
+            mb=cfg.mb,
+            profile=cfg.profile,
+            username=db.session.get(Voucher, vid).mikrotik_username,
         )
+        # Persist the unique request before performing any external write.
+        db.session.commit()
+        try:
+            ok = mikrotik.provision(connection, job)
+        except Exception as exc:
+            app.logger.warning("RouterOS issuance requires review: %s", type(exc).__name__)
+            ok = False
+        current = Voucher.query.filter_by(id=vid).with_for_update().one()
+        if current.status != "pending":
+            return None
+        if not ok:
+            current.status = "review"
+            db.session.commit()
+            return None
+        return current
 
     def reserve(pid):
         token = request.form.get("order", "")
@@ -103,24 +129,11 @@ def install(app, db, Package, Voucher, User):
         if db.session.get(Receipt, token) or Issue.query.filter_by(order=token).first():
             return None
         cfg = Supply.query.filter_by(package_id=pid).with_for_update().first()
-        vid = None
-        if cfg and not cfg.paused and cfg.mode != "manual" and online():
-            vid = enqueue(cfg, token)
-            db.session.commit()
-            deadline = time.monotonic() + app.config.get("CARD_WAIT", 7)
-            while time.monotonic() < deadline:
-                time.sleep(0.35)
-                state = db.session.query(Voucher.status).filter_by(id=vid).scalar()
-                db.session.rollback()
-                if state != "pending":
-                    break
         v = None
-        if vid:
-            current = Voucher.query.filter_by(id=vid).with_for_update().one()
-            if current.status == "ready":
-                v = current
-            elif current.status == "pending":
-                current.status = "review"
+        if cfg and not cfg.paused and cfg.mode != "manual":
+            connection = active()
+            if connection:
+                v = direct(cfg, token, connection)
         if not v:
             v = (
                 inventory(pid)
@@ -130,8 +143,6 @@ def install(app, db, Package, Voucher, User):
             )
         if v:
             db.session.add(Receipt(token=token, voucher_id=v.id))
-        elif vid:
-            db.session.commit()
         return v
 
     @app.post("/admin/stock/<int:pid>")
@@ -141,24 +152,19 @@ def install(app, db, Package, Voucher, User):
         Package.query.filter_by(id=pid).with_for_update().first_or_404()
         cfg = Supply.query.filter_by(package_id=pid).with_for_update().first()
         if "batch" in request.form:
-            count = request.form.get("batch", type=int)
-            if (
-                not cfg
-                or cfg.paused
-                or cfg.mode == "manual"
-                or not online()
-                or not count
-                or not 1 <= count <= 100
-            ):
-                flash("تأكد من اتصال الجسر والعدد من ١ إلى ١٠٠", "error")
-            elif inventory(pid, "pending").first():
-                flash("انتظر اكتمال الدفعة الحالية", "error")
-            else:
-                for _ in range(count):
-                    enqueue(cfg)
+            token = request.form.get("batch", "")
+            if len(token) != 48 or not token.isalnum():
+                abort(400)
+            connection = active()
+            if not cfg or cfg.paused or cfg.mode == "manual" or not connection:
+                return jsonify(ok=False), 409
+            if Issue.query.filter_by(order=token).first():
+                return jsonify(ok=False), 409
+            v = direct(cfg, token, connection)
+            if v:
+                v.status = "available"
                 db.session.commit()
-                flash(f"تم طلب {count} كرت للمخزون", "success")
-            return redirect("/admin/stock")
+            return jsonify(ok=bool(v))
         profile = request.form.get("profile", "").strip()
         mode = request.form.get("mode")
         mb = request.form.get("mb", type=int) if mode == "hotspot" else 0
@@ -197,68 +203,15 @@ def install(app, db, Package, Voucher, User):
             flash("حُفظت إعدادات الباقة", "success")
         return redirect("/admin/stock")
 
-    @app.post("/api/cards/sync")
-    def sync():
-        token = os.getenv("CARD_BRIDGE_TOKEN", "")
-        if len(token) < 32 or not secrets.compare_digest(
-            request.headers.get("Authorization", "").encode(), ("Bearer " + token).encode()
-        ):
-            abort(403)
-        data = request.get_json()
-        if not isinstance(data, dict):
-            abort(400)
-        if "key" in data:
-            issue = Issue.query.filter_by(key=data["key"]).first_or_404()
-            v = Voucher.query.filter_by(id=issue.voucher_id).with_for_update().one()
-            if v.status == "pending" and issue.claimed:
-                v.status = (
-                    ("ready" if issue.order else "available")
-                    if data.get("ok") is True
-                    else "review"
-                )
-                db.session.commit()
-            return jsonify(saved=True)
-
-        now = int(time.time())
-        stamp = db.session.get(Heartbeat, 1)
-        if not stamp or stamp.checked < now - 4:
-            db.session.merge(Heartbeat(id=1, checked=now))
-            stale = db.session.query(Issue.voucher_id).filter(Issue.created < now - 600)
-            Voucher.query.filter(
-                Voucher.status.in_(["pending", "ready"]), Voucher.id.in_(stale)
-            ).update({"status": "review"}, synchronize_session=False)
-        row = (
-            db.session.query(Issue, Voucher)
-            .join(Voucher, Issue.voucher_id == Voucher.id)
-            .filter(
-                Voucher.status == "pending",
-                Issue.claimed.is_(False),
-                or_(Issue.order.is_(None), Issue.created >= now - 6),
-            )
-            .order_by(Issue.order.is_(None), Voucher.id)
-            .with_for_update(skip_locked=True)
-            .first()
-        )
-        jobs = []
-        if row:
-            issue, v = row
-            issue.claimed = True
-            jobs.append(
-                dict(
-                    key=issue.key,
-                    mode=issue.mode,
-                    mb=issue.mb,
-                    profile=issue.profile,
-                    username=v.mikrotik_username,
-                )
-            )
-        db.session.commit()
-        return jsonify(jobs=jobs)
-
     @app.get("/admin/stock")
     def admin_stock():
         if session.get("role") != "admin":
             return redirect("/login")
+        expired = db.session.query(Issue.voucher_id).filter(Issue.created < int(time.time()) - 600)
+        Voucher.query.filter(Voucher.status == "pending", Voucher.id.in_(expired)).update(
+            {"status": "review"}, synchronize_session=False
+        )
+        db.session.commit()
         counts = (
             db.session.query(
                 Voucher.package_id,
@@ -290,7 +243,7 @@ def install(app, db, Package, Voucher, User):
         term = request.args.get("q", "").strip()[:60]
         if pid:
             query = query.filter(Voucher.package_id == pid)
-        if status in {"available", "sold", "pending"}:
+        if status in {"available", "sold", "pending", "review", "ready"}:
             query = query.filter(Voucher.status == status)
         if source in {"auto", "manual"}:
             query = query.filter(
@@ -313,7 +266,7 @@ def install(app, db, Package, Voucher, User):
             rows=rows[:30],
             more=len(rows) > 30,
             page=page,
-            bridge=online(),
+            **summary(),
             filters=dict(pid=pid or "", status=status or "", source=source or "", q=term),
         )
 

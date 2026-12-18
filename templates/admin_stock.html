@@ -26,10 +26,11 @@
 </style>
 {% set modes={'manual':'يدوي','hotspot':'Hotspot','manager':'User Manager'} %}
 {% set states={'available':'متاح','sold':'مباع','pending':'قيد التأكيد','ready':'محجوز','review':'للمراجعة'} %}
+{% for mode,items in catalog.items() %}<datalist id="list-{{mode}}">{% for item in items %}<option value="{{item}}"></option>{% endfor %}</datalist>{% endfor %}
 <section class="cc" dir="rtl">
 <div class="panel hero">
-<div class="line"><h1>مركز الكروت</h1><span class="{{ 'pill' if bridge else 'warn' }}">{{ 'الجسر متصل' if bridge else 'الجسر غير متصل' }}</span></div>
-<small>الاتصال يبيّن حالة الجسر المحلي. يتأكد إصدار الكرت بعد رد المايكروتيك.</small>
+<div class="line"><h1>مركز الكروت</h1><span class="{{ 'pill' if connected else 'warn' }}">{{ 'الربط مفعّل' if connected else 'الربط متوقف' }}</span></div>
+<small><a href="/admin/mikrotik">إعدادات MikroTik واختبار الاتصال</a>{% if tested %} · آخر حفظ <bdi>{{tested}}</bdi>{% endif %}</small>
 <div class="stats">
 {% for key,label in [('manual','يدوي متاح'),('auto','آلي متاح'),('sold','المباع')] %}
 <div><strong>{{ packages|sum(attribute=key) }}</strong>{{ label }}</div>{% endfor %}
@@ -63,10 +64,10 @@
 <button class="wide">حفظ إعدادات الباقة</button>
 </form>
 {% if mode!='manual' %}
-<form method="post" action="/admin/stock/{{ p.id }}" class="batch" onsubmit="return confirm('إصدار هذه الدفعة على الراوتر بالإعدادات المحفوظة؟')">
+<form method="post" action="/admin/stock/{{ p.id }}" class="batch" onsubmit="return false">
 <input type="hidden" name="csrf" value="{{ card_csrf() }}">
-<label>عدد الكروت الاحتياطية<input type="number" name="batch" min="1" max="100" value="1" required></label>
-<button class="soft" {{ 'disabled' if not bridge or c.paused }}>إصدار دفعة</button>
+<label>عدد الكروت الاحتياطية<input type="number" name="count" min="1" max="100" value="1" required></label>
+<button class="soft" {{ 'disabled' if not connected or c.paused }}>إصدار دفعة</button><output class="wide" aria-live="polite"></output>
 </form>
 {% endif %}
 <div class="line"><a href="/admin/stock?pid={{ p.id }}#records">سجل الباقة</a><a href="/admin/stock?pid={{ p.id }}&status=review#records">مراجعة الإصدار</a></div>
@@ -93,6 +94,29 @@
 <div class="line">{% if page>1 %}<a href="{{url_for('admin_stock',page=page-1,**filters)}}#records">السابق</a>{% endif %} صفحة {{page}} {% if more %}<a href="{{url_for('admin_stock',page=page+1,**filters)}}#records">التالي</a>{% endif %}</div>
 </div></section>
 <script>
+document.querySelectorAll('.cc form.batch').forEach(form=>{
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const button=form.querySelector('button'), status=form.querySelector('output');
+  const count=Number(form.elements.count.value);
+  if(button.disabled||!confirm('إصدار '+count+' كرت من الإعدادات المحفوظة؟'))return;
+  button.disabled=true;
+  let done=0;
+  try{
+    while(done<count){
+      status.textContent='جاري إصدار '+(done+1)+' من '+count;
+      const data=new FormData(form);
+      data.set('batch',Array.from(crypto.getRandomValues(new Uint8Array(24)),x=>x.toString(16).padStart(2,'0')).join(''));
+      const r=await fetch(form.action,{method:'POST',body:data,redirect:'error'});
+      if(!r.ok||!(await r.json()).ok)throw Error();
+      done++;
+    }
+    status.textContent='أُضيف '+done+' كرت للمخزون. حدّث الصفحة لعرض الرصيد.';
+  }catch(err){
+    status.textContent='توقّف الإصدار بعد تأكيد '+done+' كرت. راجع السجل قبل إعادة المحاولة.';
+  }finally{button.disabled=false}
+ };
+});
 function adjust(select){
  const f=select.form,m=select.value;
  f.querySelector('[data-profile]').hidden=m==='manual';
@@ -100,6 +124,7 @@ function adjust(select){
  f.querySelector('[data-mb]').hidden=m!=='hotspot';
  f.elements.mb.disabled=m!=='hotspot';
  f.elements.mb.required=m==='hotspot';
+ f.elements.profile.setAttribute('list','list-'+m);
  f.elements.profile.required=m!=='manual';
 }
 document.querySelectorAll('.cc select[name=mode]').forEach(adjust);
