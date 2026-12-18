@@ -1,0 +1,7 @@
+{% extends 'office.html' %}{% set title='حساب الموزع' %}{% block actions %}<a class="btn" href="/buy">شراء بالجملة</a>{% endblock %}
+{% block content %}
+<div class="grid">{{kpi('عمولاتي المستحقة',due,'ر.ي')}}{{kpi('عمولاتي المصروفة',paid,'ر.ي')}}</div>
+<section class="box"><h2>الأسعار المتفق عليها</h2><small>ينطبق السعر الأقل بين الجملة والتجزئة بعد الخصومات. تُحتسب العمولة على السعر المدفوع وتُصرف خارج الموقع.</small>
+{% for r,p,u in rates %}<div class="item split"><b>{{p.name}}</b><span>{{r.price|money}} ر.ي · عمولة {{r.percent}}%</span></div>{% endfor %}</section>
+<section class="box"><h2>سجل عمولاتي</h2>{% for d,p,u in fees %}<div class="item">#{{p.id}} · {{p.package_name}} · {{d.fee|money}} ر.ي · {{'صُرفت' if d.paid_at else 'مستحقة'}}</div>{% else %}لا توجد عمولات.{% endfor %}</section>
+{% endblock %}

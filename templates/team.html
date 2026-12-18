@@ -1,0 +1,22 @@
+{% extends 'office.html' %}{% set title='الفريق والموزعون' %}
+{% macro pwd() %}<label>كلمة مرور الأدمن<input type="password" autocomplete="current-password" name="password" required></label>{% endmacro %}
+{% block content %}
+<p class="note">الأدمن يدير النظام بالكامل. المحاسب يقرأ المالية ويضيف مصروفات، والمراقب يشاهد أعداد الكروت وحالة الربط فقط، والموزع يرى أسعاره وعمولاته. يظهر رابط مساحة العمل في حساب الزبون عند تعيين الدور.</p>
+<form method="post" class="box filter">{{csrf()}}<input type="hidden" name="action" value="seat">
+<label>الحساب<select name="uid" required><option value="">اختر حسابًا</option>{% for u in customers %}<option value="{{u.id}}">{{u.full_name}} · {{u.phone}}</option>{% endfor %}</select></label>
+<label>الصلاحية<select name="role">{% for k,v in roles.items() %}<option value="{{k}}">{{v}}</option>{% endfor %}<option value="none">إلغاء صلاحيات العمل</option></select></label>{{pwd()}}<button>حفظ الدور</button></form>
+<section class="box"><h2>الحسابات المكلّفة</h2>
+{% for s,u in staff %}<div class="item split"><a href="/admin/statement/{{u.id}}">{{u.full_name}} · {{u.phone}}</a><span class="pill">{{roles[s.role]}}</span></div>{% else %}لا توجد صلاحيات إضافية.{% endfor %}</section>
+<h2>تسعير الموزعين</h2><p class="muted">يُستخدم الأقل من سعر الجملة وسعر التجزئة بعد الخصم. تُحتسب العمولة من المدفوع فعليًا. تغيير دور الموزع يلغي تسعيره المستقبلي فقط.</p>
+<form method="post" class="box fields">{{csrf()}}<input type="hidden" name="action" value="rate">
+<label>الموزع<select name="uid" required><option value="">اختر موزعًا</option>{% for s,u in staff if s.role=='dealer' %}<option value="{{u.id}}">{{u.full_name}} · {{u.phone}}</option>{% endfor %}</select></label>
+<label>الباقة<select name="pid" required>{% for p in packs %}<option value="{{p.id}}">{{p.name}} · {{p.price|money}}</option>{% endfor %}</select></label>
+<label>سعر الجملة<input type="number" step=".1" min=".1" name="price" required></label>
+<label>العمولة %<input type="number" name="percent" min="0" max="100" value="0" required></label>
+{{pwd()}}<button>حفظ سعر الموزع</button></form>
+<section class="box">{% for r,p,u in rates %}<details class="item"><summary>{{u.full_name}} · {{p.name}} · {{r.price|money}} ر.ي · {{r.percent}}%</summary>
+<form class="fields" method="post">{{csrf()}}<input type="hidden" name="action" value="remove"><input type="hidden" name="uid" value="{{u.id}}"><input type="hidden" name="pid" value="{{p.id}}">{{pwd()}}<button class="danger">إلغاء تسعير الباقة</button></form></details>{% else %}لا توجد أسعار خاصة.{% endfor %}</section>
+<h2>عمولات المبيعات</h2><p>التأكيد يسجل أن العمولة صُرفت خارج الموقع. لا يرسل أموالًا.</p>
+<section class="box">{% for d,p,u in fees %}<div class="item"><b>#{{p.id}} · {{u.full_name}} · {{p.package_name}} · {{d.fee|money}} ر.ي</b>
+{% if d.paid_at %}<small>صُرفت {{d.paid_at}}</small>{% else %}<details><summary>تسجيل الصرف</summary><form method="post" class="fields" data-confirm="هل صُرفت العمولة خارج الموقع فعلًا؟">{{csrf()}}<input type="hidden" name="uid" value="{{u.id}}"><input type="hidden" name="sale" value="{{p.id}}"><input type="hidden" name="action" value="settle">{{pwd()}}<button>تأكيد الصرف</button></form></details>{% endif %}</div>{% else %}لا توجد عمولات.{% endfor %}</section>
+{% endblock %}

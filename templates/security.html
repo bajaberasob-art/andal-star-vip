@@ -1,0 +1,21 @@
+{% extends 'office.html' %}{% set title='حماية الإدارة' %}
+{% block content %}
+<div class="box"><div class="split"><h2>التحقق بخطوتين</h2><span class="pill {{'warn' if not (factor and factor.seed)}}">{{'مفعّل' if factor and factor.seed else 'غير مفعّل'}}</span></div>
+{% if codes %}<p class="note warn">احفظ هذه الرموز الآن في مكان آمن. كل رمز يعمل مرة واحدة ولن يظهر مجددًا.</p>
+<div class="grid" dir="ltr">{% for code in codes %}<code>{{code}}</code>{% endfor %}</div><a href="/admin/security">حفظت الرموز، إخفاء ←</a>
+{% elif seed %}<p>امسح الرمز بتطبيق المصادقة خلال عشر دقائق أو أدخل المفتاح يدويًا. لا تشارك هذه الصفحة مع أحد.</p>
+<img style="width:210px;max-width:100%;background:white" alt="رمز إعداد تطبيق المصادقة" src="data:image/svg+xml;base64,{{qr}}"><p><code dir="ltr">{{seed}}</code></p>
+{% elif factor and factor.seed %}<p>بعد كلمة المرور أو البصمة سيطلب الموقع رمزًا من تطبيق المصادقة. لديك {{factor.codes|length}} رموز استرداد متبقية.</p>
+{% else %}<p>اربط تطبيق مصادقة على هاتفك. لن يتطلب الدخول رمزًا حتى ينجح اختبار التفعيل.</p>{% endif %}
+{% if not codes %}<form method="post" class="fields">{{csrf()}}
+<label>كلمة مرور الإدارة<input type="password" autocomplete="current-password" name="password" required></label>
+{% if seed or (factor and factor.seed) %}<label>رمز من تطبيق المصادقة<input name="code" autocomplete="one-time-code" required dir="ltr" maxlength="16"></label>{% endif %}
+{% if seed %}<button name="action" value="activate">تحقق وفعّل</button>
+{% elif factor and factor.seed %}<button name="action" value="logout_others">إنهاء الجلسات الأخرى</button><button class="alt" name="action" value="rotate">تجديد رموز الاسترداد</button><button class="danger" name="action" value="disable">تعطيل التحقق بخطوتين</button>
+{% else %}<button name="action" value="begin">إعداد التحقق بخطوتين</button>{% endif %}</form>{% endif %}</div>
+<h2>آخر محاولات تسجيل الدخول</h2>
+<small>بعد ٦ محاولات فاشلة للحساب خلال ١٠ دقائق يتوقف الدخول مؤقتًا. المصدر معرّف مختصر لإخفاء عنوان الشبكة.</small>
+<div class="sheet spaced"><table><tr><th>الوقت UTC</th><th>الحساب</th><th>الطريقة</th><th>النتيجة</th><th>المصدر</th></tr>
+{% for r in attempts %}<tr><td dir="ltr">{{r.when}}</td><td>{{r.uid or 'غير معروف'}}</td><td>{{{'password':'كلمة مرور','passkey':'بصمة','totp':'تطبيق المصادقة','recovery':'استرداد','settings':'إعدادات الحماية'}.get(r.kind,r.kind)}}</td>
+<td><span class="pill {{'warn' if r.result in ('failed','blocked')}}">{{{'success':'ناجح','failed':'فشل','blocked':'منع مؤقت','pending':'طلب رمز'}[r.result]}}</span></td><td>{{r.origin[:8]}}</td></tr>{% endfor %}</table></div>
+{% endblock %}

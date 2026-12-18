@@ -25,7 +25,7 @@
 .cc .wide{grid-column:1/-1}.cc b{overflow-wrap:anywhere}
 </style>
 {% set modes={'manual':'يدوي','hotspot':'Hotspot','manager':'User Manager'} %}
-{% set states={'available':'متاح','sold':'مباع','pending':'قيد التأكيد','ready':'محجوز','review':'للمراجعة','held':'موقوف'} %}
+{% set states={'available':'متاح','sold':'مباع','pending':'قيد التأكيد','ready':'محجوز','review':'للمراجعة','held':'موقوف','refunded':'مسترجع'} %}
 {% for mode,items in catalog.items() %}<datalist id="list-{{mode}}">{% for item in items %}<option value="{{item}}"></option>{% endfor %}</datalist>{% endfor %}
 <section class="cc" dir="rtl">
 <div class="panel hero">

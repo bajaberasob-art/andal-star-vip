@@ -38,7 +38,7 @@
     </script>
 
     <script>
-        tailwind.config = {
+        if (window.tailwind) window.tailwind.config = {
             theme: {
                 extend: {
                     colors: { gold: '#c9a84c' },
@@ -638,71 +638,45 @@
         }
 
         // ── تفعيل إشعارات الهاتف (Web Push) ──
-        async function subscribeToPush() {
-            if ('serviceWorker' in navigator && 'PushManager' in window) {
-                try {
-                    const registration = await navigator.serviceWorker.ready;
-                    const publicVapidKey = {{ push_key|tojson }};
-
-                    const urlBase64ToUint8Array = (base64String) => {
-                        const padding = '='.repeat((4 - base64String.length % 4) % 4);
-                        const base64 = (base64String + padding).replace(/\-/g, '+').replace(/_/g, '/');
-                        const rawData = window.atob(base64);
-                        const outputArray = new Uint8Array(rawData.length);
-                        for (let i = 0; i < rawData.length; ++i) { outputArray[i] = rawData.charCodeAt(i); }
-                        return outputArray;
-                    };
-
-                    const subscription = await registration.pushManager.subscribe({
-                        userVisibleOnly: true,
-                        applicationServerKey: urlBase64ToUint8Array(publicVapidKey)
-                    });
-
-                    const response = await fetch('/api/save-subscription', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ subscription: subscription })
-                    });
-                    
-                    if(response.ok) {
-                        showAppToast("✅ تم تفعيل إشعارات الهاتف بنجاح!");
-                        const btn = document.getElementById('push-prompt-btn');
-                        if(btn) btn.style.display = 'none'; // إخفاء الزر بعد النجاح
-                    }
-                } catch (err) {
-                    console.error("❌ Push Subscription Failed: ", err);
-                    showAppToast("❌ فشل تفعيل الإشعارات، تأكد من إعدادات المتصفح.", "error");
+        {% if session.get('user_id') %}
+        let syncingPush=false;
+        async function subscribeToPush(manual=false) {
+            if (syncingPush || !('serviceWorker' in navigator) || !('PushManager' in window)
+                || !('Notification' in window) || Notification.permission !== 'granted') return;
+            syncingPush=true;
+            try {
+                const key={{push_key|tojson}};
+                if(!key) throw Error('Push unavailable');
+                const reg=await navigator.serviceWorker.ready;
+                const bytes=Uint8Array.from(atob(key.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-key.length%4)%4)),c=>c.charCodeAt(0));
+                let sub=await reg.pushManager.getSubscription();
+                const old=sub?.options?.applicationServerKey;
+                if(old && (old.byteLength!==bytes.length || new Uint8Array(old).some((v,i)=>v!==bytes[i]))){
+                    await sub.unsubscribe();
+                    sub=null;
                 }
-            }
+                if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
+                const signature=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(
+                    JSON.stringify([{{session.user_id|tojson}},sub]))))).join('.');
+                let cache={};
+                try{cache=JSON.parse(localStorage.getItem('andal.push.v2'))||{}}catch{}
+                if(!manual && cache.signature===signature && Date.now()-cache.at<86400000)return;
+                const response=await fetch('/api/save-subscription',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':{{card_csrf()|tojson}}},body:JSON.stringify({subscription:sub})});
+                if(!response.ok)throw Error('Registration failed');
+                try{localStorage.setItem('andal.push.v2',JSON.stringify({signature,at:Date.now()}))}catch{}
+                document.getElementById('pushBanner')?.classList.remove('show');
+                const test=document.getElementById('testPushBtn');
+                if(test)test.style.display='inline-block';
+            }catch(e){
+                if(manual)showAppToast('تعذر ربط الإشعارات. راجع إعدادات المتصفح وحاول مرة أخرى.','error');
+            }finally{syncingPush=false}
         }
-
-        // ── طلب الإذن عند ضغط الزر ──
-        function requestPushPermission() {
-            Notification.requestPermission().then(permission => {
-                if (permission === 'granted') { 
-                    subscribeToPush();
-                } else {
-                    showAppToast("❌ لقد قمت برفض الإشعارات!", "error");
-                }
-            });
+        async function requestPushPermission(){
+            if(await Notification.requestPermission()==='granted')await subscribeToPush(true);
+            else showAppToast('السماح بالإشعارات متوقف في المتصفح.','error');
         }
-
-        window.addEventListener('load', () => {
-            {% if session.get('user_id') %}
-            if (Notification.permission === 'default') {
-                // إنشاء الزر الذهبي العائم
-                const btn = document.createElement('button');
-                btn.id = 'push-prompt-btn';
-                btn.innerHTML = '<i class="fa-solid fa-bell-ring"></i> تفعيل إشعارات التطبيق';
-                btn.className = 'fixed bottom-24 left-1/2 transform -translate-x-1/2 bg-[var(--accent)] text-[var(--bg-primary)] px-5 py-2.5 rounded-full font-bold shadow-[0_0_15px_var(--accent-glow)] z-[9999] animate-bounce flex items-center gap-2';
-                btn.onclick = requestPushPermission;
-                document.body.appendChild(btn);
-            } else if (Notification.permission === 'granted') {
-                // إذا كان مفعل مسبقاً، يجدد الاشتراك بصمت
-                subscribeToPush();
-            }
-            {% endif %}
-        });
+        window.addEventListener('load',()=>subscribeToPush(false));
+        {% endif %}
     </script>
     {% block scripts %}{% endblock %}
     <script>

@@ -1,10 +1,13 @@
+import maintenance
+import commerce
+import protection
 import backoffice
 import math
 import os
 import cards
 from flask import Flask, g, render_template, request, redirect, url_for, session, flash, jsonify, Response, send_from_directory
 from sqlalchemy.orm import joinedload
-from sqlalchemy import func, text
+from sqlalchemy import func, text, inspect
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -173,7 +176,7 @@ def send_web_push(user_id, title, body, url='/notifications'):
             )
         except WebPushException as ex:
             # إذا مسح الزبون الإذن من المتصفح، يتم حذف جهازه من القاعدة لتخفيف الضغط
-            if ex.response and ex.response.status_code in [404, 410]:
+            if ex.response is not None and ex.response.status_code in [404, 410]:
                 db.session.delete(device)
                 db.session.commit()
         except Exception as e:
@@ -235,18 +238,24 @@ def add_points_advanced(user, amount_paid, reason="شراء باقة", *, paid):
 # ================== إنشاء القاعدة ==================
 reserve, Supply = cards.install(app, db, Package, Voucher, User)
 office = backoffice.install(app, db, globals())
+security = protection.install(app, db, User, office.audit)
+trade = commerce.install(app, db, globals(), office)
+health = maintenance.install(app, db, globals(), office, security)
 app.jinja_env.globals["push_key"] = VAPID_PUBLIC_KEY
 with app.app_context():
     db.create_all()
 
-    try:
-        with db.engine.begin() as conn:
-            conn.execute(text('ALTER TABLE user ADD COLUMN webauthn_cred_id VARCHAR(250)'))                   
-            conn.execute(text('ALTER TABLE user ADD COLUMN webauthn_public_key VARCHAR(500)'))
-            conn.execute(text('ALTER TABLE user ADD COLUMN webauthn_sign_count INTEGER DEFAULT 0'))
-    except Exception:
-        pass # الحقول موجودة مسبقاً
-                                                                                                      
+    with db.engine.begin() as conn:
+        columns = {c["name"] for c in inspect(conn).get_columns(User.__tablename__)}
+        for field, definition in (
+            ("webauthn_cred_id", "VARCHAR(250)"),
+            ("webauthn_public_key", "VARCHAR(500)"),
+            ("webauthn_sign_count", "INTEGER DEFAULT 0"),
+        ):
+            if field not in columns:
+                optional = "IF NOT EXISTS " if conn.dialect.name == "postgresql" else ""
+                conn.execute(text(f'ALTER TABLE "user" ADD COLUMN {optional}{field} {definition}'))
+
     if os.getenv('INITIAL_ADMIN_PASSWORD') and not User.query.filter_by(phone='admin').first():
         admin = User(
             phone='admin',
@@ -280,24 +289,30 @@ def save_subscription():
     if 'user_id' not in session:
         return jsonify({'status': 'error', 'message': 'غير مصرح به'}), 401
         
-    try:
-        data = request.get_json()
-        if not data or 'subscription' not in data:
-            return jsonify({'status': 'error', 'message': 'بيانات ناقصة'}), 400
-            
-        user_id = session['user_id']
-        sub_json = json.dumps(data['subscription'])
-        
-        existing_device = UserDevice.query.filter_by(user_id=user_id, subscription_json=sub_json).first()
-        if not existing_device:
-            new_device = UserDevice(user_id=user_id, subscription_json=sub_json)
-            db.session.add(new_device)
-            db.session.commit()
-            
-        return jsonify({'status': 'success', 'message': 'تم ربط الجهاز'})
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'status': 'error', 'message': str(e)}), 500
+    if not session.get('card_csrf') or request.headers.get('X-CSRF-Token')!=session.get('card_csrf'):
+        return jsonify(status='error'),400
+    data=request.get_json(silent=True)
+    sub=data.get('subscription') if isinstance(data,dict) else None
+    if not isinstance(sub,dict) or not isinstance(sub.get('endpoint'),str) or not sub['endpoint'].startswith('https://') or not isinstance(sub.get('keys'),dict):
+        return jsonify(status='error'),400
+    encoded=json.dumps(sub,sort_keys=True)
+    if len(encoded)>8192:
+        return jsonify(status='error'),400
+    uid=session['user_id']
+    # A shared browser must receive only the newest account's notifications.
+    match=None
+    for device in UserDevice.query.filter(UserDevice.subscription_json.contains(sub['endpoint'],autoescape=True)).with_for_update():
+        if json.loads(device.subscription_json).get('endpoint')==sub['endpoint']:
+            if match is None:
+                match=device
+            else:
+                db.session.delete(device)
+    match=match or UserDevice()
+    match.user_id=uid
+    match.subscription_json=encoded
+    db.session.add(match)
+    db.session.commit()
+    return jsonify(status='success')
 
 # ================== الروتات الأساسية ==================
 @app.route('/')
@@ -305,30 +320,6 @@ def home():
     if 'user_id' in session:
         return redirect('/admin/dashboard' if session.get('role') == 'admin' else '/dashboard')       
     return redirect('/login')
-
-def login():
-    if request.method == 'POST':
-        user = User.query.filter_by(phone=request.form['phone']).first()
-        if user and check_password_hash(user.password_hash, request.form['password']):
-            session['user_id'] = user.id
-            session['role'] = user.role
-            session['full_name'] = user.full_name
-            flash(f'مرحباً {user.full_name} 👋', 'success')
-            return redirect(url_for('home'))
-        flash('بيانات خاطئة', 'error')                                                                
-    return render_template('login.html')
-@app.route('/login', methods=['GET', 'POST'])
-def login():
-    if request.method == 'POST':
-        user = User.query.filter_by(phone=request.form['phone']).first()
-        if user and check_password_hash(user.password_hash, request.form['password']):
-            session['user_id'] = user.id
-            session['role'] = user.role
-            session['full_name'] = user.full_name
-            flash(f'مرحباً {user.full_name} 👋', 'success')
-            return redirect(url_for('home'))
-        flash('بيانات خاطئة', 'error')                                                                
-    return render_template('login.html')
 
 @app.route('/register', methods=['GET', 'POST'])
 def register():
@@ -411,7 +402,10 @@ def webauthn_login_begin():
         phone = request.json.get('phone')
         user = User.query.filter_by(phone=phone).first()
 
+        if not isinstance(phone,str) or security.blocked(phone):
+            return jsonify(error='انتظر قبل إعادة المحاولة'),429
         if not user or not user.webauthn_cred_id:
+            security.record(user,phone,'passkey','failed')
             return jsonify({'error': 'لم يتم تفعيل البصمة لهذا الحساب.'}), 404                    
         
         rp_id = get_rp_id()
@@ -436,12 +430,13 @@ def webauthn_login_begin():
 def webauthn_login_complete():                                                                        
     try:
         data = request.json
-        user_id = session.get('login_user_id')                                                            
+        user_id = session.pop('login_user_id',None)
         user = db.session.get(User, user_id)                                                                                                                                                                
         
         if not user:                                                                                          
             return jsonify({'error': 'انتهت صلاحية الجلسة'}), 401                                                                                                                                           
             
+        if security.blocked(user.phone):return jsonify(error='انتظر قبل إعادة المحاولة'),429
         credential = parse_authentication_credential_json(data)                                           
         challenge = base64.urlsafe_b64decode(session.get('challenge', ''))
 
@@ -455,17 +450,12 @@ def webauthn_login_complete():
         )                                                                                                 
         user.webauthn_sign_count = verification.new_sign_count
         db.session.commit()                                                                                                                                                                                 
-        session.clear()                                                                                   
-        session['user_id'] = user.id
-        session['role'] = user.role                                                                       
-        session['full_name'] = user.full_name
-                                                                                                          
-        redirect_url = '/admin/dashboard' if user.role == 'admin' else '/dashboard'                       
-        return jsonify({'success': True, 'redirect': redirect_url})
-    except Exception as e:
-        print("=== CRASH IN LOGIN COMPLETE ===")
-        traceback.print_exc()
-        return jsonify({'error': f'فشلت المطابقة: {str(e)}'}), 500
+        return jsonify(success=True,redirect=security.first(user,'passkey'))
+    except Exception:
+        db.session.rollback()
+        if 'user' in locals() and user:
+            security.record(user,user.phone,'passkey','failed')
+        return jsonify(error='تعذر التحقق من البصمة'),400
 
 # ================== بقية الروتات ==================
 @app.route('/dashboard')                                                                          
@@ -679,6 +669,7 @@ def purchase(package_id):
         db.session.add(purchase_record)
         office.audit('بيع كرت', f'#{voucher.id} · {package.name} · {final_price:g} ر.ي · {refreshed.detail}', user.id)
         earned = add_points_advanced(user, package.price, f"شراء باقة {package.name}", paid=final_price)
+        trade.capture(purchase_record, earned, refreshed)
         db.session.commit()
 
         try:
@@ -700,14 +691,15 @@ def purchase(package_id):
 @app.route('/myvouchers')
 def myvouchers():
     if 'user_id' not in session: return redirect('/login')
-    vouchers = Voucher.query.filter_by(sold_to=session['user_id']).order_by(Voucher.id.desc()).all()
+    vouchers = Voucher.query.filter_by(sold_to=session['user_id'],status='sold').order_by(Voucher.id.desc()).all()
     return render_template('myvouchers.html', vouchers=vouchers)
 
 @app.route('/history')
 def history():
     if 'user_id' not in session: return redirect('/login')
     purchases = Purchase.query.filter_by(user_id=session['user_id']).order_by(Purchase.id.desc()).all()
-    return render_template('history.html', purchases=purchases)
+    refunded = {r[0] for r in db.session.query(trade.Reversal.sale).join(Purchase,trade.Reversal.sale==Purchase.id).filter(Purchase.user_id==session['user_id'])}
+    return render_template('history.html', purchases=purchases, refunded=refunded)
 
 @app.route('/offers')                                                                             
 def offers():
@@ -795,6 +787,7 @@ def delete_package(pid):
             flash('هذه الباقة مرتبطة بكروت أو عروض. يمكنك إخفاؤها من المتجر.', 'error')
             return redirect('/admin/packages')
         office.ProductState.query.filter_by(pid=pid).delete()
+        trade.Wholesale.query.filter_by(pid=pid).delete()
         Supply.query.filter_by(package_id=pid).delete()
         office.audit('حذف باقة', p.name)
         db.session.delete(p)                                                                              

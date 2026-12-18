@@ -1,0 +1,4 @@
+{% extends 'office.html' %}{% set title='مراقبة المخزون' %}{% block content %}
+<section class="box"><h2>ربط الراوتر {{'مفعّل' if connected else 'متوقف'}}</h2><small>آخر حفظ ناجح {{tested or '—'}}</small></section>
+<div class="grid">{% for p,n in summaries %}{{kpi(p.name,n,'كرت متاح')}}{% endfor %}</div>
+{% endblock %}

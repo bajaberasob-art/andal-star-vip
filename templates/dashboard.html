@@ -159,6 +159,7 @@
     </div>
   </div>
 
+  {% if team_role(user.id) %}<a href="/workspace" class="block mt-4 p-4 rounded-xl text-center bg-emerald-500/10 text-[var(--accent)]">مساحة العمل · {{ roles[team_role(user.id)] }} ←</a>{% endif %}
   {% if purchases %}
   <div class="mt-6 stagger-2">
     <div class="flex items-center justify-between mb-3 px-1">

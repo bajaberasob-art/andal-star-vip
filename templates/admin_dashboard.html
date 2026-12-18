@@ -1,6 +1,7 @@
 {% extends "office.html" %}{% set title="نظرة عامة" %}
 {% block actions %}<div class="bar"><a class="btn alt" href="/admin/customers">شحن زبون</a><a class="btn" href="/admin/add_voucher">＋ رفع كروت</a></div>{% endblock %}
 {% block content %}
+{% if alerts %}<details class="box"><summary>تنبيهات تحتاج مراجعة · {{alerts|length}}</summary>{% for label,info,link in alerts %}<div class="item"><a href="{{link}}">{{label}} · {{info}} ←</a></div>{% endfor %}<a href="/admin/maintenance">مركز الصيانة ←</a></details>{% endif %}
 <div class="metrics">{{kpi('الزبائن',customers[0],'حساب','/admin/customers')}}{{kpi('الأرصدة',customers[1],'ر.ي')}}{{kpi('الديون',customers[2],'ر.ي','/admin/customers?group=debt')}}{{kpi('الكروت المتاحة',stock.get('available',0),'كرت','/admin/stock?status=available#records')}}</div>
 <div class="pair"><section class="box feature">
 <div class="split"><h2>مبيعات آخر ٧ أيام</h2><a href="/admin/sales_report">التقرير الكامل ←</a></div>

@@ -188,16 +188,20 @@ def install(app, db, m):
     @app.errorhandler(400)
     @app.errorhandler(409)
     def invalid_action(error):
-        if (
-            not request.path.startswith("/admin/")
-            or request.accept_mimetypes.best == "application/json"
-        ):
+        if not request.path.startswith("/admin/") or request.accept_mimetypes.best == "application/json":
             return error
         return render_template("admin_error.html", code=error.code), error.code
 
     @app.after_request
     def no_cache(response):
-        if request.path.startswith("/admin/") or request.endpoint in {"profile", "convert_points"}:
+        if request.path.startswith("/admin/") or request.endpoint in {
+            "profile",
+            "workspace",
+            "convert_points",
+            "myvouchers",
+            "history",
+            "dashboard",
+        }:
             response.headers["Cache-Control"] = "private, no-store"
             response.headers["X-Frame-Options"] = "DENY"
             response.headers["Referrer-Policy"] = "same-origin"
@@ -369,7 +373,17 @@ def install(app, db, m):
         final = max(0.1, amount(value)) if p.price > 0 else 0
         label = "خاص" if personal and personal == promo else "العرض"
         detail = f"{label} {promo}% · المستوى {loyalty}% · العجلة {wheel}%"
+        rate = app.extensions["dealer_price"](user, p)
+        if rate:
+            # Wholesale and retail benefits cannot be stacked.
+            if rate.price <= final:
+                final = rate.price
+                detail = f"سعر الجملة · عمولة {rate.percent}%"
+            else:
+                detail += f" · عمولة {rate.percent}%"
         return SimpleNamespace(
+            dealer=bool(rate),
+            commission=rate.percent if rate else 0,
             price=final,
             offer=best,
             detail=detail,
@@ -407,15 +421,14 @@ def install(app, db, m):
         )
         packs = (
             db.session.query(Package, func.count(Voucher.id), Supply.low)
-            .outerjoin(
-                Voucher, db.and_(Package.id == Voucher.package_id, Voucher.status == "available")
-            )
+            .outerjoin(Voucher, db.and_(Package.id == Voucher.package_id, Voucher.status == "available"))
             .outerjoin(Supply, Supply.package_id == Package.id)
             .group_by(Package.id, Supply.low)
             .all()
         )
         return render_template(
             "admin_dashboard.html",
+            alerts=app.extensions["alerts"](),
             week=week,
             customers=customers,
             stock=stock,

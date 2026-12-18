@@ -192,45 +192,10 @@
         }
     }
 
-    function requestPushPermission() {
-        if(typeof playGlassSound === 'function') playGlassSound();
-        
-        Notification.requestPermission().then(permission => {
-            if (permission === "granted") {
-                document.getElementById('pushBanner').classList.remove('show');
-                document.getElementById('testPushBtn').style.display = 'inline-block';
-                
-                // إظهار تنبيه داخلي بالنجاح
-                const container = document.getElementById('toast-container');
-                if(container) {
-                    const toast = document.createElement('div');
-                    toast.className = 'global-toast success';
-                    toast.innerHTML = `<div class="w-8 h-8 rounded-full bg-emerald-500/20 flex items-center justify-center shrink-0"><i class="fas fa-check text-emerald-400 text-lg"></i></div><div><p class="text-white text-sm font-bold">تم ربط الهاتف بنجاح! 📱</p></div>`;
-                    container.appendChild(toast);
-                }
-                
-                // إرسال أول إشعار ترحيبي لنظام الهاتف!
-                setTimeout(() => {
-                    new Notification("عندل ستار VIP", {
-                        body: "مرحباً بك! إشعارات النظام تعمل الآن بنجاح.",
-                        icon: "https://cdn-icons-png.flaticon.com/512/1828/1828210.png" // يمكن استبدالها بلوجو موقعك
-                    });
-                }, 1000);
-
-            } else {
-                alert("تم رفض الصلاحية. لن تصلك الإشعارات خارج التطبيق.");
-            }
-        });
-    }
-
-    // دالة تجربة الإشعارات
-    function testSystemNotification() {
-        if (Notification.permission === "granted") {
-            if(navigator.vibrate) navigator.vibrate(50);
-            new Notification("عيدية من عندل ستار 🎁", {
-                body: "تم إضافة 50 نقطة مجانية لرصيدك! ادخل الآن للاستمتاع بها.",
-                badge: "https://cdn-icons-png.flaticon.com/512/1828/1828210.png"
-            });
+    async function testSystemNotification(){
+        if(Notification.permission==='granted' && 'serviceWorker' in navigator){
+            const reg=await navigator.serviceWorker.ready;
+            await reg.showNotification('عندل ستار',{body:'هذا إشعار تجريبي بطلبك.',tag:'andal-test'});
         }
     }
 </script>

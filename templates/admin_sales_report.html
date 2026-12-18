@@ -4,10 +4,10 @@
 <form class="box filter">{{dates()}}<label>الباقة<select name="package"><option value="">كل الباقات</option>{% for v in packages %}<option {{'selected' if v==pkg}}>{{v}}</option>{% endfor %}</select></label><button>عرض النتائج</button></form>
 <p>{{dates[0] or 'البداية'}} — {{dates[1] or 'الآن'}} · {{pkg or 'كل الباقات'}}</p>
 <div class="metrics spaced">{{kpi('عدد المبيعات',n)}}{{kpi('الإيراد',revenue,'ر.ي')}}{{kpi('التخفيضات',saved,'ر.ي')}}{{kpi('متوسط البيع',revenue/n if n else 0,'ر.ي')}}</div>
-<section class="box"><h2>إيراد الباقات</h2>{% for name,count,total,discount in groups %}
+<section class="box"><h2>إجمالي الباقات قبل المرتجعات</h2><a href="/admin/finance">صافي الربح والمرتجعات ←</a>{% for name,count,total,discount in groups %}
 <div class="item"><div class="split"><b>{{name}} · {{count}} عملية</b><span>{{total|money}} ر.ي</span></div>
 <progress max="{{revenue or 1}}" value="{{total}}" style="width:100%;accent-color:#108e77"></progress><small>التخفيضات {{discount|money}} ر.ي</small></div>
 {% else %}لا توجد مبيعات.{% endfor %}</section>
-<div class="sheet"><table><tr><th>الوقت</th><th>الزبون</th><th>الباقة</th><th>رقم السجل</th><th>الأصل</th><th>المدفوع</th></tr>
-{% for p,u in rows %}<tr><td dir="ltr">{{p.purchased_at}}</td><td>{% if u %}<a href="/admin/statement/{{u.id}}">{{u.full_name or u.phone}}</a>{% else %}—{% endif %}</td><td>{{p.package_name}}</td><td><a href="/admin/stock?vid={{p.voucher_id}}#records">#{{p.voucher_id}}</a></td><td>{{p.original_price|money}}</td><td>{{p.amount_paid|money}}</td></tr>{% endfor %}</table></div>{{pager()}}
+<div class="sheet"><table><tr><th>الوقت</th><th>الزبون</th><th>الباقة</th><th>رقم السجل</th><th>الأصل</th><th>المدفوع</th><th>المراجعة</th></tr>
+{% for p,u in rows %}<tr><td dir="ltr">{{p.purchased_at}}</td><td>{% if u %}<a href="/admin/statement/{{u.id}}">{{u.full_name or u.phone}}</a>{% else %}—{% endif %}</td><td>{{p.package_name}}</td><td><a href="/admin/stock?vid={{p.voucher_id}}#records">#{{p.voucher_id}}</a></td><td>{{p.original_price|money}}</td><td>{{p.amount_paid|money}}</td><td><a href="/admin/refund/{{p.id}}">مراجعة واسترجاع #{{p.id}}</a></td></tr>{% endfor %}</table></div>{{pager()}}
 {% endblock %}

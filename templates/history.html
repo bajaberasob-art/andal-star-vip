@@ -77,7 +77,7 @@
     </div>
 
     {% if purchases %}
-        {% set total_spent = purchases | map(attribute='amount_paid') | sum %}
+        {% set total_spent = purchases | rejectattr('id','in',refunded) | map(attribute='amount_paid') | sum %}
         
         <div class="summary-card stagger-2">
             <div class="text-center flex-1 relative z-10">
@@ -108,7 +108,7 @@
                     <div class="tx-card">
                         <div class="flex justify-between items-start mb-4">
                             <div>
-                                <h3 class="text-sm font-black text-[var(--text-primary)] mb-1">{{ p.package_name }}</h3>
+                                <h3 class="text-sm font-black text-[var(--text-primary)] mb-1">{{ p.package_name }}{% if p.id in refunded %} · مسترجع{% endif %}</h3>
                                 <p class="text-[10px] font-bold text-[var(--text-muted)] flex items-center gap-1.5">
                                     <i class="far fa-calendar-alt opacity-50"></i> {{ p.purchased_at }}
                                 </p>
