@@ -5,11 +5,63 @@ import hashlib
 import hmac
 import json
 import ssl
+import re
+from cryptography import x509
+from cryptography.hazmat.primitives.serialization import Encoding
 from datetime import datetime, timezone
 from cryptography.fernet import Fernet, InvalidToken
 from flask import abort, render_template, request, session, redirect, flash
 from werkzeug.security import check_password_hash
 import mikrotik
+
+
+
+def read_ca(text, upload):
+    """Only keep public CA certificates, never keys or uploaded filenames."""
+    raw = upload.read(16385) if upload and upload.filename else text.encode()
+    if not raw:
+        return ""
+    if len(raw) > 16384 or b"PRIVATE KEY" in raw:
+        raise ValueError
+    raw = raw.removeprefix(b"\xef\xbb\xbf")
+    if raw.startswith(b"\x30"):
+        cert = x509.load_der_x509_certificate(raw)
+        if cert.public_bytes(Encoding.DER) != raw:
+            raise ValueError
+        certs = [cert]
+    else:
+        blocks = re.findall(rb"-----BEGIN CERTIFICATE-----([A-Za-z0-9+/=\s]+)-----END CERTIFICATE-----", raw)
+        if not blocks or raw.count(b"-----BEGIN") != len(blocks):
+            raise ValueError
+        certs = [x509.load_der_x509_certificate(base64.b64decode(b"".join(b.split()), validate=True))
+                 for b in blocks]
+    for cert in certs:
+        if not cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca:
+            raise ValueError
+    return "".join(c.public_bytes(Encoding.PEM).decode() for c in certs)
+
+
+def tls_message(exc, custom_ca):
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        code = getattr(exc, "verify_code", None)
+        msg = {
+            9: "الشهادة لم يبدأ مفعولها. راجع وقت الراوتر وتاريخ إصدار الشهادة.",
+            10: "انتهت صلاحية شهادة الخادم أو جهة الإصدار. راجع التواريخ.",
+            62: "اسم الخادم لا يطابق الشهادة. استخدم اسم IP Cloud الموجود في DNS للشهادة.",
+            64: "عنوان IP لا يطابق الشهادة. استخدم اسم IP Cloud بدل الرقم.",
+            26: "الشهادة غير مخصصة للخادم. تأكد من وجود tls-server في شهادة API-SSL.",
+            68: "توقيع الشهادة ضعيف. أعد إصدار الشهادة باستخدام SHA-256 أو أقوى.",
+        }.get(code)
+        if code in (18, 19, 20, 21):
+            msg = ("تعذر إثبات أن شهادة الخادم موقعة من الجهة المرفوعة. تحقق من ربط AndalAPI ورفع AndalCA."
+                   if custom_ca else "جهة الإصدار غير موثوقة. ارفع شهادة AndalCA العامة بصيغة CRT.")
+        return f"{msg or 'تعذر التحقق من سلسلة شهادات الراوتر.'} (TLS {code})"
+    reason = getattr(exc, "reason", "")
+    if reason == "WRONG_VERSION_NUMBER":
+        return "الخدمة لا تتحدث TLS. راجع منفذ api-ssl والتحويل إليه."
+    if reason in ("SSLV3_ALERT_HANDSHAKE_FAILURE", "TLSV1_ALERT_PROTOCOL_VERSION", "UNEXPECTED_EOF_WHILE_READING"):
+        return "تعذر إتمام اتصال TLS. تأكد من تعيين شهادة خادم لخدمة api-ssl ودعم TLS 1.2."
+    return "فشل اتصال TLS. راجع خدمة api-ssl وشهادة الخادم."
 
 
 def setup(app, db, User):
@@ -82,6 +134,11 @@ def setup(app, db, User):
         if action not in {"test", "save"}:
             abort(400)
         cfg = {k: form.get(k, "").strip() for k in ("host", "user", "customer", "ca")}
+        try:
+            cfg["ca"] = read_ca(cfg["ca"], request.files.get("ca_file"))
+        except (ValueError, x509.ExtensionNotFound, x509.DuplicateExtension):
+            flash("ملف CA غير صالح. ارفع شهادة AndalCA العامة وحدها، لا شهادة الخادم أو المفتاح الخاص.", "error")
+            return redirect(request.path)
         cfg["port"] = form.get("port", type=int)
         cfg["password"] = form.get("password", "")
         if (
@@ -110,8 +167,8 @@ def setup(app, db, User):
             return redirect(request.path)
         try:
             catalog = mikrotik.profiles(cfg)
-        except ssl.SSLError:
-            flash("تعذر التحقق من شهادة API-SSL. راجع الاسم والشهادة والمنفذ.", "error")
+        except ssl.SSLError as exc:
+            flash(tls_message(exc, bool(cfg["ca"])), "error")
         except (OSError, ValueError):
             flash("تعذر الوصول. تحقق من العنوان العام والمنفذ والسماح لاتصال الاستضافة.", "error")
         except Exception:
@@ -139,6 +196,7 @@ def setup(app, db, User):
                 values={k: v for k, v in cfg.items() if k != "password"},
                 **{**summary(), "catalog": catalog}
             )
-        return redirect(request.path)
+        visible = {k: v for k, v in cfg.items() if k != "password"}
+        return render_template("mikrotik.html", values=visible, **summary())
 
     return active, summary

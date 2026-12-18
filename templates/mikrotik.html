@@ -15,7 +15,7 @@ summary{cursor:pointer}article{overflow-wrap:anywhere}hr{border:0;border-top:1px
 <h1>الاتصال المباشر بالمايكروتيك</h1>
 <small>{{'الإصدار مفعّل' if connected else 'الإصدار المباشر متوقف'}}{% if tested %} · آخر حفظ ناجح <bdi>{{tested}}</bdi>{% endif %}</small>
 {% for kind,message in get_flashed_messages(with_categories=true) %}<article class="{{kind}}" role="status">{{message}}</article>{% endfor %}
-<form method="post" autocomplete="off">
+<form method="post" enctype="multipart/form-data" autocomplete="off">
 <input type="hidden" name="csrf" value="{{card_csrf()}}">
 <label>عنوان IP العام أو اسم IP Cloud<input name="host" required maxlength="253" placeholder="router.example.com" value="{{values.host or ''}}"></label>
 <label>منفذ API-SSL<input type="number" name="port" min="1" max="65535" required value="{{values.port or 8729}}"></label>
@@ -23,7 +23,9 @@ summary{cursor:pointer}article{overflow-wrap:anywhere}hr{border:0;border-top:1px
 <label>كلمة مرور الراوتر<input type="password" name="password" autocomplete="new-password"></label>
 <small>اتركها فارغة إذا كانت محفوظة ولم يتغير عنوان الاتصال أو الحساب أو الشهادة.</small>
 <label>مالك البروفايلات في User Manager<input name="customer" required value="{{values.customer or 'admin'}}"></label>
-<details><summary>شهادة جهة إصدار خاصة (اختياري)</summary>
+<details open><summary>شهادة جهة الإصدار CA</summary>
+<label>ارفع شهادة CA العامة من هاتفك<input type="file" name="ca_file" accept=".crt,.cer,.pem"></label>
+<small>للشهادة الخاصة اختر ملف cert_export_AndalCA.crt أو الصق نصه أدناه. الملف له الأولوية. لا ترفع مفتاحًا خاصًا. اترك الحقلين فارغين عند استخدام شهادة موثوقة عامة.</small>
 <label>الصق شهادة CA العامة بصيغة PEM فقط<textarea rows="5" maxlength="16384" name="ca">{{values.ca or ''}}</textarea></label></details>
 <hr>
 <label>كلمة مرور الأدمن في موقع عندل ستار لتأكيد الإجراء<input type="password" name="admin_password" required autocomplete="off"></label>
