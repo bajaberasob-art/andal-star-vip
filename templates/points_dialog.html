@@ -1,0 +1,136 @@
+<style>
+#redeem{width:min(430px,94vw);max-height:90dvh;border-radius:24px;background:var(--bg-primary,#101827);color:var(--text-primary,#fff);padding:19px;border:1px solid var(--border,#829ba355);margin:auto;overflow:auto;font-weight:600;font-size:14px;line-height:1.75}
+#redeem::backdrop{background:#030916bf;backdrop-filter:blur(4px)}
+#redeem [hidden]{display:none!important}
+#redeem h2{font-size:20px;font-weight:900}
+#redeem .spread{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+#redeem button,#redeem input[type=text]{padding:10px 12px;border-radius:12px;background:var(--bg-card,#192532);border:1px solid var(--border,#829ba355);font-weight:bold;color:inherit;min-height:42px}
+#redeem input[type=text]{width:100%;direction:ltr;text-align:center;font-size:22px;margin:5px 0 10px}
+#redeem .choices{display:flex;flex-wrap:wrap;gap:7px;font-size:13px}
+#redeem .choices button{flex:1;padding:7px;white-space:nowrap}
+#redeem .summary{background:var(--bg-card,#192532);padding:12px;border-radius:15px;margin-top:12px}
+#redeem .summary .spread{padding:3px 0}
+#redeem .caution{background:#ffedcb;color:#733806;border-radius:14px;padding:12px;margin-top:10px;overflow-wrap:anywhere}
+#redeem .caution label{display:flex;align-items:center;gap:9px;font-weight:bold;margin-top:8px}
+#redeem input[type=checkbox]{width:19px;height:19px;flex-shrink:0}
+#redeem #convertNow{background:#127364;color:white;flex:1}
+#redeem button:disabled{opacity:.48;cursor:not-allowed}
+#redeem .hint{font-size:13px;margin:8px 0;color:var(--text-muted,inherit)}
+#redeem .control{margin-top:14px}
+</style>
+<dialog id="redeem" aria-labelledby="redeemTitle" dir="rtl">
+<h2 id="redeemTitle">استبدال النقاط برصيد</h2>
+<p class="hint">لديك {{user.points|money}} نقطة. كل ١٠٠ نقطة تساوي ١٠٠ ريال يمني.</p>
+{% if user.points>=100 %}
+<label for="redeemAmount">كم نقطة تبي تستبدل؟</label>
+<input type="text" id="redeemAmount" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="مثلاً ٢٠٠٠">
+<div class="choices">
+{% for n in (100,1000,2000,3000) if n<=user.points and n<user.points//100*100 %}<button type="button" data-n="{{n}}">{{n|money}}</button>{% endfor %}
+<button type="button" data-n="{{user.points//100*100}}">الكل · {{(user.points//100*100)|money}}</button>
+</div>
+<p class="hint" id="safeHint"></p>
+<p id="convertStatus" role="status" aria-live="polite"></p>
+<div id="redeemPreview" hidden aria-live="polite">
+<div class="summary">
+<div class="spread"><span>يُضاف لرصيدك</span><b id="cashAdded"></b></div>
+<div class="spread"><span>رصيدك بعد التحويل</span><b id="balanceAfter"></b></div>
+<div class="spread"><span>النقاط المتبقية</span><b id="pointsLeft"></b></div>
+<div class="spread"><span>المستوى بعد التحويل</span><bdi id="levelAfter"></bdi></div>
+<div class="spread"><span>خصم المستوى بعد التحويل</span><b id="discountAfter"></b></div>
+</div>
+<div class="caution" id="dropWarning" hidden>
+<strong id="levelChange"></strong>
+<p id="loss"></p><p id="bonusChange"></p><p id="lostOffers"></p><p id="recover"></p>
+<button type="button" id="keepLevel" style="background:#fff;color:#733806;margin-top:8px"></button>
+<label><input id="acceptDrop" type="checkbox">فهمت أن مستواي بينخفض وأوافق على التحويل</label>
+</div>
+</div>
+<div class="spread control"><button id="convertNow" disabled>تأكيد الاستبدال</button><button id="cancelConvert">إلغاء</button></div>
+{% else %}
+<p>تحتاج {{100-user.points}} نقطة إضافية للوصول إلى الحد الأدنى.</p>
+<button onclick="this.closest('dialog').close()">إغلاق</button>
+{% endif %}
+</dialog>
+<script>
+function handleConvert(){
+ const d=document.getElementById('redeem');
+ d.showModal();
+ d.prepare?.();
+}
+{% if user.points>=100 %}
+(()=>{
+ const $=id=>document.getElementById(id);
+ const d=$('redeem'), input=$('redeemAmount'), ok=$('convertNow'), agree=$('acceptDrop');
+ const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:2});
+ const say=(id,msg)=>$(id).textContent=msg;
+ let ticket=null, seq=0,timer, busy=false;
+ function safe(n){
+   say('safeHint',n?'تقدر تستبدل حتى '+fmt(n)+' نقطة وتحافظ على مستواك.':'أي استبدال متاح الآن بيخفض مستواك.');
+ }
+ function check(){ok.disabled=busy||!ticket||(ticket.summary.drops&&!agree.checked)}
+ function clear(){
+   clearTimeout(timer);seq++;ticket=null;agree.checked=false;check();
+   $('redeemPreview').hidden=true;say('convertStatus','');say('convertNow','تأكيد الاستبدال');
+ }
+ function pick(n){if(!busy){input.value=n;change()}}
+ async function send(data){
+   const res=await fetch('/convert_points',{method:'POST',body:new URLSearchParams(data),headers:{'X-CSRF-Token':{{card_csrf()|tojson}}}});
+   if(!res.headers.get('content-type')?.includes('application/json'))throw Error();
+   return res.json();
+ }
+ function change(){
+   clear();
+   const id=seq, typed=input.value.trim().replace(/[٠-٩]/g,ch=>ch.charCodeAt(0)-1632).replace(/[۰-۹]/g,ch=>ch.charCodeAt(0)-1776);
+   const raw=/^\d{1,3}([,٬]\d{3})+$/.test(typed)?typed.replace(/[,٬]/g,''):typed;
+   if(!raw)return;
+   if(!/^\d+$/.test(raw)||Number(raw)<100||Number(raw)%100){say('convertStatus','اختر ١٠٠ نقطة أو أحد مضاعفاتها.');return}
+   say('convertStatus','جاري حساب الرصيد والمزايا…');
+   timer=setTimeout(async()=>{
+    try{
+     const data=await send({action:'preview',points:raw});
+     if(seq!==id)return;
+     if(!data.success){say('convertStatus',data.message);return}
+     const s=data.summary;ticket=data;safe(s.safe);
+     say('convertStatus','');say('cashAdded',fmt(s.points)+' ر.ي');say('pointsLeft',fmt(s.remaining));
+     say('balanceAfter',fmt(s.new_balance)+' ر.ي');say('levelAfter',s.target);say('discountAfter',s.new_discount+'%');
+     $('dropWarning').hidden=!s.drops;
+     if(s.drops){
+      say('levelChange','انتبه، بينخفض مستواك من '+s.current+' إلى '+s.target+'.');
+      say('loss',s.discount===s.new_discount?'خصم المستوى بيبقى '+s.discount+'%.':
+       s.new_discount===0?'بتفقد خصم المستوى بالكامل، وهو '+s.discount+'%.':
+       'خصم المستوى بيتغيّر من '+s.discount+'% إلى '+s.new_discount+'% على مشترياتك القادمة.');
+      if(s.discount>s.new_discount&&s.new_discount>0){
+        document.getElementById('loss').textContent+=' يعني بينقص الخصم '+(s.discount-s.new_discount)+' نقطة مئوية.';
+      }
+      say('bonusChange',s.bonus===s.new_bonus?'':'مكافأة المستوى لكل شراء بتتغيّر من '+fmt(s.bonus)+' إلى '+fmt(s.new_bonus)+' نقطة كحد أقصى.');
+      say('lostOffers',s.lost.length?'بتفقد أهلية هذه العروض الحالية حسب المستوى — '+s.lost.join('، '):'');
+      say('recover','تحتاج '+fmt(s.recover)+' نقطة للرجوع لمستواك الحالي.');
+      $('keepLevel').hidden=!s.safe;
+      say('keepLevel','استبدال '+fmt(s.safe)+' فقط والحفاظ على مستواي');
+     }
+     $('redeemPreview').hidden=false;say('convertNow','تأكيد استبدال '+fmt(s.points)+' نقطة');check();
+    }catch(e){if(seq===id)say('convertStatus','تعذّرت المعاينة. تحقق من الاتصال وحالة حسابك.')}
+   },220);
+ }
+ d.prepare=()=>{clear();safe({{safe_points}});input.value='';input.focus()};
+ input.addEventListener('input',change);
+ d.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>pick(b.dataset.n));
+ $('keepLevel').onclick=()=>{if(ticket)pick(ticket.summary.safe)};
+ agree.onchange=check;
+ $('cancelConvert').onclick=()=>d.close();
+ d.oncancel=e=>{if(busy)e.preventDefault()};
+ d.onclose=clear;
+ ok.onclick=async()=>{
+   if(busy||!ticket||ok.disabled)return;
+   busy=true;check();input.disabled=agree.disabled=$('cancelConvert').disabled=true;
+   say('convertNow','جاري التحويل…');
+   try{
+     const data=await send({action:'confirm',points:ticket.summary.points,proof:ticket.proof,accept_drop:agree.checked?'yes':'no'});
+     clear();say('convertStatus',data.message);
+     if(data.success){location.reload();return}
+   }catch(e){clear();say('convertStatus','تعذّر التأكد من النتيجة. حدّث الصفحة وراجع رصيدك قبل إعادة المحاولة.')}
+   busy=false;input.disabled=agree.disabled=$('cancelConvert').disabled=false;
+ };
+})();
+{% endif %}
+</script>

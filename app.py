@@ -738,7 +738,7 @@ def profile():
     level = get_user_level(user.points)                                                               
     has_fingerprint = True if user.webauthn_cred_id else False
 
-    return render_template('profile.html', user=user, purchases=purchases[:6], total_spent=total_spent, most_purchased=most_purchased, level=level, rank_config=office.rank(user.points), has_fingerprint=has_fingerprint)
+    return render_template('profile.html', user=user, purchases=purchases[:6], total_spent=total_spent, most_purchased=most_purchased, level=level, rank_config=office.rank(user.points), safe_points=office.safe_points(user.points), has_fingerprint=has_fingerprint)
 
 @app.route('/change_password', methods=['POST'])
 def change_password():
@@ -763,34 +763,6 @@ def points_history():
     transactions = PointsTransaction.query.filter_by(user_id=user.id).order_by(PointsTransaction.created_at.desc()).all()
     return render_template('points_history.html', transactions=transactions, user=user)
 
-@app.route('/convert_points', methods=['POST'])
-def convert_points():
-    if 'user_id' not in session or session.get('role') != 'customer':
-        return jsonify({'success': False, 'message': 'يرجى تسجيل الدخول'})
-
-    user = User.query.filter_by(id=session['user_id']).with_for_update().one()
-    if user.points < 100:
-        return jsonify({'success': False, 'message': '❌ ليس لديك نقاط كافية (الحد الأدنى 100 نقطة)'})
-
-    try:
-        riyals = (user.points // 100) * 100
-        user.balance += riyals
-        user.points = user.points % 100
-        db.session.add(FinancialTransaction(user_id=user.id,amount=riyals,transaction_type='تحويل نقاط'))
-        db.session.add(PointsTransaction(user_id=user.id,amount=-riyals,reason='تحويل إلى رصيد'))
-        office.audit('تحويل نقاط', f'{riyals} نقطة إلى الرصيد',user.id)
-        db.session.commit()
-
-        return jsonify({
-            'success': True,
-            'message': f'✅ تم تحويل النقاط إلى {riyals} ريال بنجاح!',
-            'new_balance': round(user.balance, 1),
-            'new_points': user.points
-        })
-    except:
-        db.session.rollback()                                                                             
-        return jsonify({'success': False, 'message': 'حدث خطأ غير متوقع'})
-                                                                                                  
 @app.route('/admin/add_package', methods=['GET', 'POST'])
 def add_package():
     if session.get('role') != 'admin': return redirect('/login')

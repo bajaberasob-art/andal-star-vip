@@ -222,6 +222,8 @@
 
 </div>
 
+{% include 'points_dialog.html' %}
+
 <script src="https://unpkg.com/@simplewebauthn/browser/dist/bundle/index.umd.min.js"></script>
 
 <script>
@@ -250,28 +252,6 @@
         glow.style.background = `conic-gradient(from 0deg, ${config.color}, transparent 60%)`;
         if(userLevel.includes("Diamond")) {
             glow.style.boxShadow = `0 0 30px ${config.color}40`;
-        }
-    }
-
-    // ================== تحويل النقاط ==================
-    async function handleConvert() {
-        if(typeof playGlassSound === 'function') playGlassSound();
-        if (!confirm("سيتم تحويل كل 100 نقطة إلى 100 ريال يمني. هل أنت متأكد؟")) return;
-        
-        if(navigator.vibrate) navigator.vibrate(50);
-
-        try {
-            const res = await fetch("/convert_points", { method: "POST",headers:{"X-CSRF-Token":"{{card_csrf()}}"} });
-            const data = await res.json();
-            if (data.success) {
-                if(navigator.vibrate) navigator.vibrate([100, 50, 100]);
-                alert("✨ تهانينا! " + data.message);
-                location.reload();
-            } else {
-                alert("⚠️ " + (data.message || "عذراً، رصيد نقاطك غير كافٍ للتحويل (الحد الأدنى 100)"));
-            }
-        } catch (e) {
-            alert("❌ خطأ في الاتصال بالخادم");
         }
     }
 

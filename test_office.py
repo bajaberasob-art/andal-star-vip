@@ -87,7 +87,13 @@ class Office(unittest.TestCase):
 
     def test_change_points_and_convert(self):
         self.post("give_points", user_id=1, points=160, token="r" * 48)
-        self.u.post("/convert_points", data=dict(csrf="csrf"))
+        preview = self.u.post(
+            "/convert_points", data=dict(csrf="csrf", points=100, action="preview")
+        ).get_json()
+        self.u.post(
+            "/convert_points",
+            data=dict(csrf="csrf", points=100, action="confirm", proof=preview["proof"]),
+        )
         with app.app_context():
             u = db.session.get(User, 1)
             self.assertEqual((u.balance, u.points), (300, 60))
@@ -319,3 +325,65 @@ class Office(unittest.TestCase):
         self.assertIn(b'data-size="5120"', self.a.get("/admin/stock?suggest=1").data)
         with app.app_context():
             self.assertIsNone(db.session.get(Supply, 2))
+
+    def set_points(self, points):
+        with app.app_context():
+            db.session.get(User, 1).points = points
+            db.session.commit()
+
+    def redeem(self, n, preview=None, ack=False):
+        data = dict(points=n, csrf="csrf", action="preview")
+        if preview:
+            data.update(action="confirm", proof=preview["proof"], accept_drop="yes" if ack else "no")
+        return self.u.post("/convert_points", data=data)
+
+    def test_partial_redeem_at_threshold(self):
+        self.set_points(10055)
+        data = self.redeem(3000).get_json()
+        self.assertFalse(data["summary"]["drops"])
+        self.assertEqual(data["summary"]["safe"], 7000)
+        self.assertEqual(data["summary"]["remaining"], 7055)
+        self.assertEqual(self.redeem(3000, data).get_json()["new_balance"], 3200)
+        self.assertEqual(self.redeem(3000, data).status_code, 409)
+        self.assertFalse(self.redeem(4000).get_json()["summary"]["drops"])
+        with app.app_context():
+            self.assertEqual(FinancialTransaction.query.count(), 1)
+            self.assertEqual(db.session.get(User, 1).points, 7055)
+
+    def test_redeem_multilevel_needs_explicit_ack(self):
+        self.set_points(3100)
+        self.offer(25, title="Gold promo", minimum=2)
+        self.offer(10, title="Expired", minimum=3, end_date="2000-01-01")
+        data = self.redeem(3000).get_json()
+        s = data["summary"]
+        self.assertEqual(
+            (s["discount"], s["new_discount"], s["safe"], s["recover"]), (15, 0, 100, 2900)
+        )
+        self.assertEqual(s["lost"], ["Gold promo (25%)"])
+        self.assertEqual(self.redeem(3000, data).status_code, 400)
+        self.assertEqual(self.redeem(2000, data, True).status_code, 409)
+        self.assertEqual(self.redeem(3000, data, True).get_json()["new_points"], 100)
+
+    def test_live_discount_change(self):
+        self.set_points(10000)
+        before = self.redeem(3000).get_json()
+        rules = [[0, 0, 0], [500, 8, 2], [5000, 11, 20], [8000, 24, 40]]
+        self.post(
+            "levels", **{f"{k}{i}": v for i, row in enumerate(rules) for k, v in zip("pdb", row)}
+        )
+        self.assertEqual(self.redeem(3000, before, True).status_code, 409)
+        after = self.redeem(3000).get_json()["summary"]
+        self.assertEqual((after["discount"], after["new_discount"], after["safe"]), (24, 11, 2000))
+        with app.app_context():
+            self.assertEqual(FinancialTransaction.query.count(), 0)
+            self.assertEqual(db.session.get(User, 1).points, 10000)
+
+    def test_invalid_redeem(self):
+        self.set_points(500)
+        self.assertEqual(self.u.post("/convert_points", data={"csrf": "csrf"}).status_code, 400)
+        for n in ("", -100, 0, 10, 123, 1.5, "1e2", 600):
+            self.assertIn(self.redeem(n).status_code, (400, 409))
+        self.assertEqual(self.redeem("١٠٠").get_json()["summary"]["safe"], 0)
+        self.assertEqual(self.redeem(100, {"proof": "bad"}, True).status_code, 409)
+        with app.app_context():
+            self.assertEqual(FinancialTransaction.query.count(), 0)

@@ -1,6 +1,9 @@
 """Administration, pricing and statements for Andel Star."""
 
 import csv
+import json
+import hashlib
+from itsdangerous import BadData, URLSafeTimedSerializer
 import io
 import math
 import secrets
@@ -194,7 +197,7 @@ def install(app, db, m):
 
     @app.after_request
     def no_cache(response):
-        if request.path.startswith("/admin/"):
+        if request.path.startswith("/admin/") or request.endpoint in {"profile", "convert_points"}:
             response.headers["Cache-Control"] = "private, no-store"
             response.headers["X-Frame-Options"] = "DENY"
             response.headers["Referrer-Policy"] = "same-origin"
@@ -221,6 +224,110 @@ def install(app, db, m):
         if next_at:
             benefit += f" · متبقٍ {next_at-points} نقطة للترقية"
         return dict(color=COLORS[i], benefit=benefit, percent=f"{pct}%")
+
+    def safe_points(points):
+        return max(0, points - rules()[tier(points)][0]) // 100 * 100
+
+    def conversion_summary(user, points):
+        before = tier(user.points)
+        remaining = user.points - points
+        after = tier(remaining)
+        minimum, discount, bonus = rules()[before]
+        _, new_discount, new_bonus = rules()[after]
+        lost = []
+        if after < before:
+            day = today()
+            lost = [
+                f"{title} ({pct}%)"
+                for title, pct in db.session.query(Offer.title, Offer.discount)
+                .join(Campaign, Offer.id == Campaign.offer_id)
+                .join(Package, Offer.package_id == Package.id)
+                .outerjoin(ProductState, ProductState.pid == Package.id)
+                .filter(
+                    ProductState.hidden.isnot(True),
+                    Campaign.minimum > after,
+                    Campaign.minimum <= before,
+                    Campaign.paused.is_(False),
+                    Offer.discount.between(1, 95),
+                    or_(Campaign.start == "", Campaign.start <= day),
+                    or_(Campaign.end == "", Campaign.end >= day),
+                )
+                .order_by(Offer.id)
+            ]
+        return dict(
+            points=points,
+            remaining=remaining,
+            balance=user.balance,
+            new_balance=amount(user.balance + points),
+            current=NAMES[before],
+            target=NAMES[after],
+            drops=after < before,
+            threshold=minimum,
+            discount=discount,
+            new_discount=new_discount,
+            bonus=bonus,
+            new_bonus=new_bonus,
+            safe=safe_points(user.points),
+            recover=max(0, minimum - remaining),
+            lost=lost,
+        )
+
+    @app.post("/convert_points")
+    def convert_points():
+        if not session.get("user_id") or session.get("role") != "customer":
+            return dict(success=False, message="سجّل الدخول من جديد"), 403
+        form = request.form
+        raw = form.get("points", "").strip()
+        if not raw.isdecimal() or len(raw) > 10 or int(raw) < 100 or int(raw) % 100:
+            return dict(success=False, message="اختر ١٠٠ نقطة أو أحد مضاعفاتها."), 400
+        n = int(raw)
+        preview = form.get("action") == "preview"
+        q = User.query.filter_by(id=session["user_id"], role="customer")
+        user = (q if preview else q.with_for_update().populate_existing()).first_or_404()
+        if n > user.points:
+            return (
+                dict(success=False, message="النقاط المتاحة أقل من العدد المطلوب. حدّث الصفحة."),
+                409,
+            )
+        info = conversion_summary(user, n)
+        signer = URLSafeTimedSerializer(app.secret_key, salt="points-conversion-v1")
+        fingerprint = hashlib.sha256(json.dumps([user.id, info], sort_keys=True).encode()).hexdigest()
+        if preview:
+            proof = signer.dumps([fingerprint, secrets.token_hex(24)])
+            return dict(success=True, summary=info, proof=proof)
+        if form.get("action") != "confirm":
+            return dict(success=False, message="راجع تفاصيل التحويل أولًا."), 400
+        try:
+            expected, token = signer.loads(form.get("proof", ""), max_age=300)
+        except BadData:
+            return dict(success=False, message="انتهت صلاحية المعاينة. راجع التفاصيل مجددًا."), 409
+        if fingerprint != expected or AuditEvent.query.filter_by(token=token).first():
+            return (
+                dict(
+                    success=False,
+                    message="تغيّرت بيانات الحساب أو المزايا، أو نُفّذ الطلب. حدّث الصفحة قبل التأكيد.",
+                ),
+                409,
+            )
+        if info["drops"] and form.get("accept_drop") != "yes":
+            return dict(success=False, message="أكّد موافقتك على انخفاض المستوى أولًا."), 400
+        user.points = info["remaining"]
+        user.balance = info["new_balance"]
+        db.session.add(Money(user_id=user.id, amount=n, transaction_type="تحويل نقاط"))
+        db.session.add(Points(user_id=user.id, amount=-n, reason="تحويل إلى رصيد"))
+        detail = f'{n} نقطة مقابل {n} ر.ي · المتبقي {user.points} · {info["current"]} {info["discount"]}% ← {info["target"]} {info["new_discount"]}%'
+        audit("تحويل نقاط", detail, user.id, token)
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            return dict(success=False, message="سبق استخدام طلب التحويل. راجع كشفك."), 409
+        return dict(
+            success=True,
+            message=f"تم تحويل {n:,} نقطة إلى رصيدك.",
+            new_points=info["remaining"],
+            new_balance=info["new_balance"],
+        )
 
     def paused(uid):
         policy = db.session.get(AccountPolicy, uid)
@@ -808,6 +915,7 @@ def install(app, db, m):
     return SimpleNamespace(
         quote=quote,
         rank=rank,
+        safe_points=safe_points,
         tier=tier,
         rules=rules,
         names=NAMES,
