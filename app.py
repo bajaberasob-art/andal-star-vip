@@ -1,3 +1,5 @@
+import os
+import cards
 from flask import Flask, render_template, request, redirect, url_for, session, flash, jsonify, Response, send_from_directory
 from sqlalchemy.orm import joinedload
 from sqlalchemy import func, text
@@ -31,8 +33,9 @@ from webauthn.helpers.parse_authentication_credential_json import parse_authenti
 app = Flask(__name__)
 
 # ================== إعدادات التطبيق والبروكسي ==================
-app.config['SECRET_KEY'] = 'abdullah-voucher-system-2026-final'
-app.config['SQLALCHEMY_DATABASE_URI'] = 'postgresql+psycopg2://postgres.fzhqqhaeygcjvpigqtti:AndalStar2026@aws-1-eu-central-1.pooler.supabase.com:6543/postgres?sslmode=require'
+app.config['SECRET_KEY'] = os.environ['SECRET_KEY']
+app.config['SQLALCHEMY_DATABASE_URI'] = os.environ['DATABASE_URL']
+app.config['SQLALCHEMY_DATABASE_URI'] = app.config['SQLALCHEMY_DATABASE_URI'].replace('postgres://', 'postgresql://', 1)
 app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
     'pool_size': 10,
     'pool_recycle': 1800,
@@ -44,8 +47,8 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
 db = SQLAlchemy(app)
 
 # ================== مفاتيح الإشعارات (VAPID Keys) ==================
-VAPID_PUBLIC_KEY = "BINKXL801WkmNxQZ2PVgJMw2VxLNAT0CNKAjPe-Nhv2JuCE1VJ7WvnAaPGk-skHyVMVsXGTo38THm6L7L7rPiX0"
-VAPID_PRIVATE_KEY = "QFVlQ3cMNjWcs1IgtkjAJwj-HrGGPmrOWEFwMA7JSe8"
+VAPID_PUBLIC_KEY = os.getenv('VAPID_PUBLIC_KEY','')
+VAPID_PRIVATE_KEY = os.getenv('VAPID_PRIVATE_KEY','')
 VAPID_CLAIMS = {
     "sub": "mailto:bajaberasob@gmail.com"
 }
@@ -154,6 +157,8 @@ class FinancialTransaction(db.Model):
 
 # ================== دالة إرسال الإشعارات إلى هواتف الزبائن ==================
 def send_web_push(user_id, title, body, url='/notifications'):
+    if not VAPID_PRIVATE_KEY:
+        return
     devices = UserDevice.query.filter_by(user_id=user_id).all()
     for device in devices:
         try:
@@ -221,12 +226,12 @@ def add_points_advanced(user, amount_paid, reason="شراء باقة"):
         message=f"تم إضافة {total_points} نقطة من {reason}\n(أساسي: {base_points} + مكافأة المستوى: {extra_bonus})"
     )
     db.session.add(notif)
-    # إرسال إشعار فور الحصول على نقاط
-    send_web_push(user.id, "🎉 نقاط جديدة", f"مبروك! تمت إضافة {total_points} نقطة لرصيدك.")
     
     return total_points
 
 # ================== إنشاء القاعدة ==================
+reserve, Supply = cards.install(app, db, Package, Voucher, User)
+app.jinja_env.globals["push_key"] = VAPID_PUBLIC_KEY
 with app.app_context():
     db.create_all()
 
@@ -238,16 +243,17 @@ with app.app_context():
     except Exception:
         pass # الحقول موجودة مسبقاً
                                                                                                       
-    if not User.query.filter_by(phone='admin').first():
+    if os.getenv('INITIAL_ADMIN_PASSWORD') and not User.query.filter_by(phone='admin').first():
         admin = User(
             phone='admin',
             full_name='عبدالله الأدمن',
-            password_hash=generate_password_hash('123456'),
+            password_hash=generate_password_hash(os.environ['INITIAL_ADMIN_PASSWORD']),
             role='admin',
             balance=10000,
             points=500
         )                                                                                                 
         db.session.add(admin)
+        db.session.commit()
 
     if not Package.query.first():
         packs = [                                                                                             
@@ -591,12 +597,14 @@ def buy():
             p.has_offer = False
             p.discount_percent = 0
 
+        cfg = db.session.get(Supply, p.id)
+        p.automatic = cfg and not cfg.paused and cfg.mode != 'manual'
         p.available_count = Voucher.query.filter_by(package_id=p.id, status='available').count()
 
     recommendation = get_smart_recommendation(session['user_id'])
     return render_template('buy.html', packages=packages, user=user, recommendation=recommendation)                                                                                                 
 
-@app.route('/buy/<int:package_id>', methods=['GET'])
+@app.route('/buy/<int:package_id>', methods=['POST'])
 def purchase(package_id):
     if 'user_id' not in session or session.get('role') == 'admin':                                        
         return redirect('/login')
@@ -613,18 +621,23 @@ def purchase(package_id):
     level_discount, _ = get_level_discount_and_bonus(current_level)
     final_price = round(package.price * (1 - offer_discount) * (1 - level_discount), 1)
 
-    if user.balance < final_price:                                                                        
+    if not 0 < final_price <= user.balance:
         flash('❌ رصيدك غير كافي!', 'error')
         return redirect('/buy')
                                                                                                       
     try:
-        voucher = db.session.query(Voucher).filter_by(package_id=package_id, status='available').with_for_update().first()
+        voucher = reserve(package_id)
                                                                                                           
         if not voucher:
             db.session.rollback()
-            flash('❌ لا يوجد كروت متاحة لهذه الباقة', 'error')
+            flash('تعذّر الإصدار أو سبق تنفيذ الطلب. راجع كروتي قبل المحاولة مجددًا.', 'error')
             return redirect('/buy')
 
+        user = User.query.filter_by(id=session['user_id']).populate_existing().with_for_update().one()
+        if final_price <= 0 or user.balance < final_price:
+            db.session.rollback()
+            flash('الرصيد أو السعر غير صالح', 'error')
+            return redirect('/buy')
         user.balance -= final_price
         voucher.status = 'sold'                                                                           
         voucher.sold_to = user.id
@@ -639,9 +652,13 @@ def purchase(package_id):
             discount_percent=offer.discount if offer else 0
         )                                                                                                 
         db.session.add(purchase_record)
-        add_points_advanced(user, package.price, f"شراء باقة {package.name}")
+        earned = add_points_advanced(user, package.price, f"شراء باقة {package.name}")
         db.session.commit()
 
+        try:
+            send_web_push(user.id, 'نقاط جديدة', f'تمت إضافة {earned} نقطة لرصيدك')
+        except Exception:
+            db.session.rollback()
         flash(f'✅ تم شراء {package.name} بنجاح!', 'success')                                             
         return render_template('voucher_success.html', voucher=voucher, package=package, final_price=final_price)
 
@@ -651,7 +668,7 @@ def purchase(package_id):
         return redirect('/buy')                                                                       
     except Exception as e:
         db.session.rollback()
-        flash('❌ حدث خطأ غير متوقع أثناء المعالجة، لم يتم خصم الرصيد.', 'error')
+        flash('راجع كروتي قبل إعادة الطلب.', 'error')
         return redirect('/buy')
 
 @app.route('/myvouchers')
@@ -910,10 +927,15 @@ def add_offer():
 def add_package():
     if session.get('role') != 'admin': return redirect('/login')
     if request.method == 'POST':
+        name = request.form.get('name', '').strip()
+        price = request.form.get('price', type=float)
+        days = request.form.get('days', type=int)
+        if (not name or len(name)>50 or not price or not 0 < price <= 100000000
+                or not days or days < 1 or Package.query.filter_by(name=name).first()):
+            flash('تحقق من السعر والصلاحية وعدم تكرار الاسم', 'error')
+            return redirect('/admin/add_package')
         p = Package(
-            name=request.form['name'],                                                                        
-            price=float(request.form['price']),
-            validity_days=int(request.form['days']),
+            name=name, price=price, validity_days=days,
             description=request.form.get('desc', '')
         )
         db.session.add(p)
@@ -939,16 +961,18 @@ def add_voucher():
         try:
             usernames = [u.strip() for u in request.form['usernames'].splitlines() if u.strip()]
             package_id = int(request.form['package_id'])
-            added = 0
-            for username in usernames:
-                if Voucher.query.filter_by(mikrotik_username=username).first():
-                    continue
-                v = Voucher(mikrotik_username=username, mikrotik_password='', package_id=package_id)
-                db.session.add(v)                                                                                 
-                added += 1
+            if not db.session.get(Package, package_id) or not 1 <= len(usernames) <= 5000:
+                raise ValueError()
+            if any(not u.isascii() or not u.isdigit() or len(u)>50 for u in usernames):
+                flash('اكتب رقم كل كرت في سطر مستقل بدون كلمة مرور. لم تُحفظ الدفعة.', 'error')
+                return redirect('/admin/add_voucher')
+            codes = set(usernames)
+            codes.difference_update(row[0] for row in db.session.query(Voucher.mikrotik_username)
+                                    .filter(Voucher.mikrotik_username.in_(codes)))
+            db.session.add_all([Voucher(mikrotik_username=u, package_id=package_id) for u in sorted(codes)])
             db.session.commit()
-            flash(f' ✅ تم إضافة {added} كرت بنجاح!', 'success')
-            return redirect('/admin/dashboard')
+            flash(f'أُضيف {len(codes)} كرت. المكرر {len(usernames)-len(codes)}', 'success')
+            return redirect('/admin/stock')
         except Exception as e:                                                                                
             db.session.rollback()
             flash(f'❌ خطأ في الإدخال', 'error')                                                              
@@ -1023,15 +1047,6 @@ def admin_stats():
     available = Voucher.query.filter_by(status='available').count()
     users = User.query.filter_by(role='customer').count()
     return render_template('admin_stats.html', revenue=revenue, sold=sold, available=available, users=users)                                                                                        
-
-@app.route('/admin/stock')                                                                        
-def admin_stock():                                                                                    
-    if session.get('role') != 'admin': return redirect('/login')                                      
-    vouchers = Voucher.query.options(joinedload(Voucher.package)).order_by(Voucher.id.desc()).all()                                                                                                     
-    total = len(vouchers)
-    available = sum(1 for v in vouchers if v.status == 'available')
-    sold = total - available
-    return render_template('admin_stock.html', vouchers=vouchers, total=total, available=available, sold=sold)                                                                                      
 
 @app.route('/admin/statement/<int:uid>')                                                          
 def customer_statement(uid):

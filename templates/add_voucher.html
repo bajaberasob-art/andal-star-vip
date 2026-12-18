@@ -91,7 +91,7 @@
     <div class="glass-royal rounded-[32px] p-6 sm:p-8 stagger-2 relative max-w-lg mx-auto overflow-hidden">
         <div class="absolute -bottom-20 -right-20 w-40 h-40 bg-[var(--accent-glow)] rounded-full blur-3xl pointer-events-none"></div>
 
-        <form method="POST" id="voucherForm" class="relative z-10">
+        <form method="POST" id="voucherForm" class="relative z-10"><input type="hidden" name="csrf" value="{{ card_csrf() }}">
 
             <div class="input-group">
                 <label class="input-label">
@@ -116,13 +116,11 @@
                     </div>
                 </div>
                 
-                <textarea name="usernames" id="usernames" required class="terminal-area" placeholder="أدخل كل يوزر في سطر مستقل هنا...&#10;user1&#10;user2&#10;user3"></textarea>
+                <textarea name="usernames" id="usernames" required class="terminal-area" placeholder="أرقام فقط، كل كرت بسطر، حتى 5000 كرت...&#10;00123456&#10;00987654"></textarea>
             </div>
 
             <div class="action-grid">
-                <button type="button" onclick="addExamples()" class="btn-action btn-magic" onmousedown="playGlassSound()">
-                    <i class="fas fa-wand-sparkles text-[var(--accent)]"></i> تزييف ذكي (للتجربة)
-                </button>
+                <label class="btn-action btn-magic">استيراد TXT<input hidden type="file" accept=".txt" onchange="if(this.files.length)this.files[0].text().then(t=>{area.value=t;updateCount()})"></label>
                 <button type="button" onclick="clearTextarea()" class="btn-action btn-clear" onmousedown="playGlassSound()">
                     <i class="fas fa-eraser"></i> تصفير القائمة
                 </button>
@@ -156,13 +154,7 @@
     area.addEventListener('input', updateCount);
 
     // ── إضافة أمثلة ──
-    function addExamples() {
-        const randomID = () => Math.floor(1000 + Math.random() * 9000);
-        const examples = `user-${randomID()}\nuser-${randomID()}\nuser-${randomID()}`;
-        area.value += (area.value ? '\n' : '') + examples;
-        updateCount();
-        area.scrollTop = area.scrollHeight; // النزول لأسفل الصندوق
-    }
+
 
     // ── تصفير الصندوق ──
     function clearTextarea() {

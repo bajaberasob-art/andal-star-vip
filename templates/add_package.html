@@ -69,7 +69,7 @@
     <div class="glass-royal rounded-[32px] p-6 sm:p-8 stagger-2 relative overflow-hidden max-w-md mx-auto">
         <div class="absolute -top-10 -left-10 w-32 h-32 bg-[var(--accent-glow)] rounded-full blur-3xl pointer-events-none"></div>
 
-        <form method="POST" id="addPackageForm" class="relative z-10">
+        <form method="POST" id="addPackageForm" class="relative z-10"><input type="hidden" name="csrf" value="{{ card_csrf() }}">
             
             <div class="input-group">
                 <label class="input-label">اسم الباقة</label>

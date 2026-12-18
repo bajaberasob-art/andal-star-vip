@@ -171,8 +171,9 @@
         <button class="chip" onclick="filterCategory('شهر', this)" onmousedown="playGlassSound()">شهرية</button>
     </div>
 
-    {% if recommendation %}
-    <div class="smart-pick-card stagger-2 mb-6" onclick="openConfirmSheet({{ recommendation.id }}, '{{ recommendation.name }}', {{ recommendation.final_price }})">
+    <form id="orderForm" method="post"><input type="hidden" name="csrf" value="{{ card_csrf() }}"><input type="hidden" name="order" value="{{ order_token() }}"></form>
+    {% if recommendation and (recommendation.automatic or recommendation.available_count) %}
+    <div class="smart-pick-card stagger-2 mb-6" onclick='openConfirmSheet({{ recommendation.id }}, {{ recommendation.name|tojson }}, {{ recommendation.final_price }})'>
         <div class="flex items-center gap-2 mb-3 relative z-10">
             <span class="w-2 h-2 rounded-full bg-[var(--accent)] animate-pulse shadow-[0_0_8px_var(--accent)]"></span>
             <span class="text-[10px] font-black uppercase text-[var(--accent)] tracking-widest">الخيار الذكي الموصى به لك</span>
@@ -194,7 +195,7 @@
 
     <div class="pkg-grid stagger-3" id="packagesContainer">
         {% for p in packages %}
-        <div class="app-card pkg-item" data-name="{{ p.name }}" data-desc="{{ p.description }}" onclick="openConfirmSheet({{ p.id }}, '{{ p.name }}', {{ p.final_price }})">
+        <div class="app-card pkg-item" data-name="{{ p.name }}" data-desc="{{ p.description }}" {% if p.automatic or p.available_count %}onclick='openConfirmSheet({{ p.id }}, {{ p.name|tojson }}, {{ p.final_price }})'{% endif %}>
             
             {% if p.has_offer %}
             <div class="discount-badge">-{{ p.discount_percent }}%</div>
@@ -212,7 +213,9 @@
 
             <div class="app-card-price">{{ p.final_price | round(0) | int }}<span class="text-[10px] text-[var(--accent)] font-bold ml-1 uppercase" style="font-family: 'Cairo', sans-serif;">ر.ي</span></div>
 
-            <div class="scarcity-bar">
+            {% if p.automatic %}<p class="text-xs mt-2">إصدار فوري عند الطلب</p>
+            {% elif not p.available_count %}<p class="text-xs mt-2">نفدت الكروت</p>
+            {% else %}<div class="scarcity-bar">
                 {% if p.available_count > 50 %}
                     <div class="scarcity-fill bg-[#10b981]" style="width: 100%;"></div>
                 {% elif p.available_count > 10 %}
@@ -222,7 +225,7 @@
                 {% endif %}
             </div>
             {% if p.available_count < 10 %}
-                <p class="text-[8px] text-[#ef4444] font-black mt-1.5 text-center animate-pulse">أوشكت على النفاذ!</p>
+                <p class="text-[8px] text-[#ef4444] font-black mt-1.5 text-center animate-pulse">أوشكت على النفاد!</p>{% endif %}
             {% endif %}
 
         </div>
@@ -362,7 +365,9 @@
         
         // إرسال الطلب بعد اكتمال الحركة
         setTimeout(() => {
-            window.location.href = `/buy/${selectedPkgId}`;
+            const form = document.getElementById("orderForm");
+            form.action = `/buy/${selectedPkgId}`;
+            form.submit();
         }, 500);
     }
 </script>

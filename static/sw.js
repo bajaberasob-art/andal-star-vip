@@ -1,5 +1,5 @@
 const CACHE_NAME = 'andal-star-core-v1.0';
-const DYNAMIC_CACHE = 'andal-star-dynamic-v1.0';
+const DYNAMIC_CACHE = 'andal-star-dynamic-v1.1';
 
 // 1. التثبيت (Install) - تخزين هوية التطبيق الأساسية
 self.addEventListener('install', (event) => {
@@ -34,7 +34,9 @@ self.addEventListener('activate', (event) => {
 // 3. اعتراض الطلبات (Fetch) - استراتيجية "الشبكة أولاً مع الاحتياط بالكاش"
 self.addEventListener('fetch', (event) => {
     // تجاهل الطلبات الخارجية
-    if (!event.request.url.startsWith(self.location.origin)) return;
+    const url = new URL(event.request.url);
+    if (event.request.method !== 'GET' || url.origin !== self.location.origin ||
+        !url.pathname.startsWith('/static/')) return;
 
     event.respondWith(
         fetch(event.request).then((networkResponse) => {

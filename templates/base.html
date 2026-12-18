@@ -642,7 +642,7 @@
             if ('serviceWorker' in navigator && 'PushManager' in window) {
                 try {
                     const registration = await navigator.serviceWorker.ready;
-                    const publicVapidKey = 'BINKXL801WkmNxQZ2PVgJMw2VxLNAT0CNKAjPe-Nhv2JuCE1VJ7WvnAaPGk-skHyVMVsXGTo38THm6L7L7rPiX0';
+                    const publicVapidKey = {{ push_key|tojson }};
 
                     const urlBase64ToUint8Array = (base64String) => {
                         const padding = '='.repeat((4 - base64String.length % 4) % 4);
@@ -705,6 +705,12 @@
         });
     </script>
     {% block scripts %}{% endblock %}
+    <script>
+        // Keep the application usable when the external UI library cannot load.
+        window.addEventListener('load', () => {
+            document.getElementById('page-loader')?.style.setProperty('display','none');
+        });
+    </script>
 </body>
 </html>
 
