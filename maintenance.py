@@ -27,6 +27,7 @@ from sqlalchemy import select, text, func, create_engine, inspect
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash
 import mikrotik
+from database_url import database_url
 
 
 def measure(cfg):
@@ -112,7 +113,7 @@ def restore(metadata, source, target):
     info = json.loads(gzip.decompress(encryptor().decrypt(Path(source).read_bytes())))
     if info["version"] != 1 or set(info["tables"]) != set(metadata.tables):
         raise ValueError("Schema mismatch")
-    engine = create_engine(target)
+    engine = create_engine(database_url(target))
     try:
         with engine.begin() as conn:
             if inspect(conn).get_table_names():
