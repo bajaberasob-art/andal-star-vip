@@ -87,7 +87,7 @@
             <div class="w-px h-12 bg-[var(--border-bright)] opacity-50 relative z-10"></div>
             <div class="text-center flex-1 relative z-10">
                 <p class="text-[10px] text-[var(--text-muted)] font-bold uppercase tracking-widest mb-1">إجمالي الإنفاق</p>
-                <p class="text-2xl font-black text-[var(--accent)]" style="font-family: 'Cormorant Garamond', serif;">{{ total_spent | round(0) | int }} <span class="text-[9px] font-bold uppercase font-sans tracking-widest text-[var(--text-primary)]">ر.ي</span></p>
+                <p class="text-2xl font-black text-[var(--accent)]" style="font-family: 'Cormorant Garamond', serif;">{{ total_spent|money }} <span class="text-[9px] font-bold uppercase font-sans tracking-widest text-[var(--text-primary)]">ر.ي</span></p>
             </div>
         </div>
 
@@ -114,7 +114,7 @@
                                 </p>
                             </div>
                             <div class="text-left">
-                                <span class="tx-amount">-{{ p.amount_paid | round(0) | int }}</span>
+                                <span class="tx-amount">-{{ p.amount_paid|money }}</span>
                             </div>
                         </div>
 
@@ -127,10 +127,10 @@
                         </div>
 
                         <div class="flex gap-3">
-                            <button onclick="copyPurchaseData('{{ p.package_name }}', '{{ p.amount_paid | round(0) | int }}', '{{ p.id + 1000 }}')" class="btn-tx btn-copy-tx" onmousedown="playGlassSound()">
+                            <button onclick='copyPurchaseData({{ p.package_name|tojson }}, {{ p.amount_paid|money|tojson }}, {{ p.id + 1000 }})' class="btn-tx btn-copy-tx" onmousedown="playGlassSound()">
                                 <i class="fas fa-copy text-sm"></i> نسخ الإيصال
                             </button>
-                            <button onclick="sharePurchaseData('{{ p.package_name }}', '{{ p.amount_paid | round(0) | int }}')" class="btn-tx btn-share-tx" onmousedown="playGlassSound()">
+                            <button onclick='sharePurchaseData({{ p.package_name|tojson }}, {{ p.amount_paid|money|tojson }})' class="btn-tx btn-share-tx" onmousedown="playGlassSound()">
                                 <i class="fab fa-whatsapp text-sm"></i> إرسال
                             </button>
                         </div>

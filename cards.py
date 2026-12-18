@@ -20,6 +20,9 @@ def install(app, db, Package, Voucher, User):
 
     active, summary = router_settings.setup(app, db, User)
 
+    app.extensions["router_active"] = active
+    app.extensions["router_summary"] = summary
+
     class Issue(db.Model):
         mode = db.Column(db.String(12), nullable=False)
         mb = db.Column(db.Integer, nullable=False)
@@ -118,6 +121,7 @@ def install(app, db, Package, Voucher, User):
             return None
         if not ok:
             current.status = "review"
+            app.extensions["andal_audit"]("تعذر الإصدار", f'كرت #{current.id} · {job["mode"]}')
             db.session.commit()
             return None
         return current
@@ -163,6 +167,7 @@ def install(app, db, Package, Voucher, User):
             v = direct(cfg, token, connection)
             if v:
                 v.status = "available"
+                app.extensions["andal_audit"]("إصدار للمخزون", f"كرت #{v.id} · باقة #{pid}")
                 db.session.commit()
             return jsonify(ok=bool(v))
         profile = request.form.get("profile", "").strip()
@@ -190,15 +195,16 @@ def install(app, db, Package, Voucher, User):
                 for status in ["available", "pending", "ready"]
             )
         ):
-            flash(
-                "يوجد إصدار معلّق أو كروت آلية متاحة. أنشئ باقة مستقلة للبروفايل الجديد.", "error"
-            )
+            flash("يوجد إصدار معلّق أو كروت آلية متاحة. أنشئ باقة مستقلة للبروفايل الجديد.", "error")
         else:
             if not cfg:
                 cfg = Supply(package_id=pid)
                 db.session.add(cfg)
             cfg.paused = "paused" in request.form
             cfg.mode, cfg.profile, cfg.mb, cfg.low, cfg.digits = mode, profile, mb, low, digits
+            app.extensions["andal_audit"](
+                "ربط باقة", f"#{pid} · {mode} · {profile} · {mb} MB · {digits} أرقام"
+            )
             db.session.commit()
             flash("حُفظت إعدادات الباقة", "success")
         return redirect("/admin/stock")
@@ -238,12 +244,18 @@ def install(app, db, Package, Voucher, User):
             .outerjoin(Issue, Voucher.id == Issue.voucher_id)
         )
         pid = request.args.get("pid", type=int)
+        uid = request.args.get("uid", type=int)
+        vid = request.args.get("vid", type=int)
+        if uid:
+            query = query.filter(Voucher.sold_to == uid)
+        if vid:
+            query = query.filter(Voucher.id == vid)
         status = request.args.get("status")
         source = request.args.get("source")
         term = request.args.get("q", "").strip()[:60]
         if pid:
             query = query.filter(Voucher.package_id == pid)
-        if status in {"available", "sold", "pending", "review", "ready"}:
+        if status in {"available", "sold", "pending", "review", "ready", "held"}:
             query = query.filter(Voucher.status == status)
         if source in {"auto", "manual"}:
             query = query.filter(
@@ -263,11 +275,19 @@ def install(app, db, Package, Voucher, User):
         return render_template(
             "admin_stock.html",
             packages=packages,
+            suggestions=app.extensions["suggestions"](),
             rows=rows[:30],
             more=len(rows) > 30,
             page=page,
             **summary(),
-            filters=dict(pid=pid or "", status=status or "", source=source or "", q=term),
+            filters=dict(
+                uid=uid or "",
+                vid=vid or "",
+                pid=pid or "",
+                status=status or "",
+                source=source or "",
+                q=term,
+            ),
         )
 
     return reserve, Supply

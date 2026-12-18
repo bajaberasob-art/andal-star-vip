@@ -1,0 +1,28 @@
+{% extends "office.html" %}{% set title="مطابقة MikroTik" %}
+{% block actions %}<form method="post" action="/admin/reconcile">{{csrf()}}<button onclick="this.textContent='جاري قراءة الراوتر…'">بدء فحص جديد</button></form>{% endblock %}
+{% block content %}
+<div class="note">الفحص للقراءة فقط. يشمل الكروت القديمة والمباعة والباقات. تطابق الباقة يعني وجود البروفايل بالاسم، وتفحص مقارنة الكرت أيضًا المصدر والحجم للهوتسبوت. لا يثبت التطابق صلاحية الدخول أو المدة المتبقية. آخر عشرة فحوص محفوظة.</div>
+{% if scan %}
+<div class="split"><h2>نتائج الفحص #{{scan.id}} · <bdi>{{scan.created}} UTC</bdi></h2>{{tools()}}</div>
+<div class="metrics spaced">{{kpi('السجلات',counts.values()|sum)}}{{kpi('مطابق',counts.match or 0)}}{{kpi('على الراوتر فقط',counts.extra or 0)}}{{kpi('غير موجود',counts.missing or 0)}}</div>
+<form class="box filter">
+<label>الفحص<select name="scan">{% for id,d in history %}<option value="{{id}}" {{'selected' if scan.id==id}}>#{{id}} · {{d}}</option>{% endfor %}</select></label>
+<label>النوع<select name="kind"><option value="">جميع السجلات</option><option value="card" {{'selected' if kind=='card'}}>الكروت</option><option value="package" {{'selected' if kind=='package'}}>الباقات</option></select></label>
+<label>الباقة<select name="pid"><option value="">كل الباقات</option>{% for p in packages %}<option value="{{p.id}}" {{'selected' if pid==p.id}}>{{p.name}}</option>{% endfor %}</select></label>
+<label>النتيجة<select name="result"><option value="">الكل</option><option value="issues" {{'selected' if result=='issues'}}>غير المطابق</option>{% for k,v in labels.items() %}<option value="{{k}}" {{'selected' if k==result}}>{{v}} ({{counts[k]}})</option>{% endfor %}</select></label>
+<label>آخر ٤ أرقام أو البروفايل<input name="q" value="{{request.args.get('q','')}}"></label><button>تطبيق</button></form>
+<div class="grid">
+{% for r in rows %}
+<article class="box"><div class="split"><b>{{r.name}} · {{'باقة' if r.kind=='package' else r.code}}</b><span class="pill {{'warn' if r.result!='match'}}">{{labels[r.result]}}</span></div>
+{% if r.vid %}<small><a href="/admin/stock?vid={{r.vid}}#records">كرت #{{r.vid}}</a> · {{ {'available':'متاح','sold':'مباع','held':'موقوف','pending':'قيد الإصدار','review':'للمراجعة'}.get(r.status,r.status) }} وقت الفحص</small>{% endif %}
+<div class="item">الموقع · <bdi>{{r.expected}}</bdi></div><div class="item">الراوتر · <bdi>{{r.actual}}</bdi></div>
+{% if latest and r.vid and ((r.status=='available' and r.result!='match') or (r.status=='held' and r.result=='match')) %}
+<form method="post" action="/admin/reconcile/{{r.vid}}" data-confirm="تأكيد تغيير حالة البيع في الموقع فقط؟">{{csrf()}}<input type="hidden" name="scan" value="{{scan.id}}"><button class="alt spaced">{{'إيقاف البيع محليًا' if r.status=='available' else 'إعادة للبيع بعد التطابق'}}</button></form>{% endif %}
+{% if r.suggestions %}<p class="muted">ظهرت هذه الإعدادات في كروت الباقة. راجعها قبل الحفظ.</p>
+{% for item in r.suggestions %}<div class="item"><bdi>{{'Hotspot' if item.mode=='hotspot' else 'User Manager'}} · {{item.profile}} {% if item.mb %}· {{item.mb}} MB{% endif %}</bdi> · {{item.count}} كرت
+{% if latest %}<a class="btn alt" href="/admin/stock?suggest={{scan.id}}#pack-{{r.pid}}">مراجعة المقترحات</a>{% endif %}</div>{% endfor %}{% endif %}
+{% if r.kind=='package' and r.pid %}<a href="/admin/stock#pack-{{r.pid}}">راجع ربط الباقة ←</a>{% endif %}</article>
+{% else %}<p class="box wide">لا توجد نتائج مطابقة.</p>{% endfor %}</div>{{pager()}}
+{% else %}
+<section class="box"><h2>ابدأ بمراجعة الربط</h2><p>اختر البروفايل الصحيح لكل باقة من مركز الكروت ثم ابدأ الفحص. ستظهر الحسابات الرقمية الموجودة على الراوتر فقط بأرقام مخفية دون استيرادها أو بيعها.</p><div class="bar spaced"><a class="btn" href="/admin/mikrotik">إعدادات الاتصال</a><a class="btn alt" href="/admin/stock">ربط الباقات</a></div></section>
+{% endif %}{% endblock %}

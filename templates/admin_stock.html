@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "office.html" %}{% set title="مركز الكروت" %}{% block actions %}<a class="btn" href="/admin/reconcile">مطابقة MikroTik</a>{% endblock %}
 {% block content %}
 <style>
 .cc *{box-sizing:border-box}.cc a{color:inherit}.cc{color:var(--text-primary);font-size:14px;line-height:1.8;padding-bottom:110px}
@@ -25,11 +25,11 @@
 .cc .wide{grid-column:1/-1}.cc b{overflow-wrap:anywhere}
 </style>
 {% set modes={'manual':'يدوي','hotspot':'Hotspot','manager':'User Manager'} %}
-{% set states={'available':'متاح','sold':'مباع','pending':'قيد التأكيد','ready':'محجوز','review':'للمراجعة'} %}
+{% set states={'available':'متاح','sold':'مباع','pending':'قيد التأكيد','ready':'محجوز','review':'للمراجعة','held':'موقوف'} %}
 {% for mode,items in catalog.items() %}<datalist id="list-{{mode}}">{% for item in items %}<option value="{{item}}"></option>{% endfor %}</datalist>{% endfor %}
 <section class="cc" dir="rtl">
 <div class="panel hero">
-<div class="line"><h1>مركز الكروت</h1><span class="{{ 'pill' if connected else 'warn' }}">{{ 'الربط مفعّل' if connected else 'الربط متوقف' }}</span></div>
+<div class="line"><b>حالة الإصدار</b><span class="{{ 'pill' if connected else 'warn' }}">{{ 'الربط مفعّل' if connected else 'الربط متوقف' }}</span></div>
 <small><a href="/admin/mikrotik">إعدادات MikroTik واختبار الاتصال</a>{% if tested %} · آخر حفظ <bdi>{{tested}}</bdi>{% endif %}</small>
 <div class="stats">
 {% for key,label in [('manual','يدوي متاح'),('auto','آلي متاح'),('sold','المباع')] %}
@@ -42,7 +42,7 @@
 {% for p in packages %}
 {% set c=p.cfg %}
 {% set mode=c.mode if c else 'manual' %}
-<details>
+<details id="pack-{{p.id}}">
 <summary>
 <div class="line"><b>{{ p.name }} · {{ '%g'|format(p.price) }} ر.ي</b><span class="pill">{{ modes[mode] }}{{ ' · متوقف' if c and c.paused }}</span></div>
 {% if mode!='manual' %}<small>{{ c.profile }} {% if c.mb %} · {{ c.mb }} ميجابايت{% endif %}</small>{% endif %}
@@ -54,6 +54,8 @@
 {% if not c and (100<=p.price<=3000 or p.price in [5000,10000]) %}<small>المقترح لهذه الفئة حسب السعر {{ 'User Manager' if p.price<=3000 else 'Hotspot' }}. اختره وأدخل البروفايل للحفظ.</small>{% endif %}
 <form method="post" action="/admin/stock/{{ p.id }}" class="fields">
 <input type="hidden" name="csrf" value="{{ card_csrf() }}">
+{% if mode=='manual' and suggestions.get(p.id) %}<div class="wide"><p>تعبئة من الكروت السابقة · لن يتغيّر الربط حتى تحفظ</p>
+{% for item in suggestions[p.id] %}<button type="button" class="soft" data-mode="{{item.mode}}" data-profile-name="{{item.profile}}" data-size="{{item.mb}}" onclick="const f=this.form;f.elements.mode.value=this.dataset.mode;f.elements.profile.value=this.dataset.profileName;f.elements.mb.value=this.dataset.size||'';adjust(f.elements.mode)">{{modes[item.mode]}} · {{item.profile}} {% if item.mb %}· {{item.mb}} MB{% endif %} ({{item.count}} كرت)</button>{% endfor %}</div>{% endif %}
 <label class="wide">طريقة الإصدار<select name="mode" onchange="adjust(this)">{% for k,v in modes.items() %}<option value="{{ k }}" {{ 'selected' if k==mode }}>{{ v }}</option>{% endfor %}</select></label>
 <label class="wide" data-profile>اسم البروفايل في المايكروتيك<input dir="ltr" maxlength="64" name="profile" value="{{ c.profile if c else '' }}"></label>
 <small class="wide" data-um>الحجم والمدة من بروفايل User Manager. اختر بروفايل تبدأ صلاحيته عند أول استخدام.</small>
@@ -76,6 +78,7 @@
 <div class="panel" id="records">
 <h2 style="margin:0">سجل الكروت والزبائن</h2>
 <form class="fields" action="/admin/stock#records">
+{% if filters.uid or filters.vid %}<div class="wide"><span class="pill">{{'كرت #'~filters.vid if filters.vid else 'زبون #'~filters.uid}}</span> <a href="/admin/stock#records">عرض الكل</a></div><input type="hidden" name="uid" value="{{filters.uid}}"><input type="hidden" name="vid" value="{{filters.vid}}">{% endif %}
 <input class="wide" name="q" placeholder="رقم الكرت أو اسم الزبون أو جواله" value="{{ filters.q }}">
 <select name="pid" aria-label="الباقة"><option value="">كل الباقات</option>{% for p in packages %}<option value="{{p.id}}" {{ 'selected' if p.id==filters.pid }}>{{p.name}}</option>{% endfor %}</select>
 {% for field,label,choices in [('status','كل الحالات',states),('source','كل المصادر',{'auto':'آلي','manual':'يدوي'})] %}
@@ -87,7 +90,7 @@
 <div class="line"><b>{{v.package.name if v.package else 'باقة سابقة'}} · {{modes[i.mode] if i else 'يدوي'}}</b><span class="{{'warn' if v.status=='review' else 'pill'}}">{{states.get(v.status,v.status)}}</span></div>
 <div class="line"><button class="soft" dir="ltr" title="إظهار رقم الكرت" data-code="{{v.mikrotik_username}}" onclick="this.textContent=this.dataset.code">•••• {{v.mikrotik_username[-4:]}}</button>
 {% if u %}<a href="/admin/statement/{{u.id}}">{{u.full_name}} · {{u.phone}}</a>{% endif %}</div>
-<small>{{v.sold_at or ''}} {% if i %}{{i.profile}}{% endif %}</small>
+<small><a href="/admin/reconcile?vid={{v.id}}">مطابقة الكرت #{{v.id}}</a> · {{v.sold_at or ''}} {% if i %}{{i.profile}}{% endif %}</small>
 {% if v.status=='review' %}<small>موقوف عن البيع. طابق الرقم والبروفايل مع الراوتر قبل أي إجراء.</small>{% endif %}
 </div>
 {% else %}لا توجد كروت مطابقة.{% endfor %}
@@ -117,6 +120,8 @@ document.querySelectorAll('.cc form.batch').forEach(form=>{
   }finally{button.disabled=false}
  };
 });
+function reveal(){const node=document.getElementById(location.hash.slice(1));if(node?.tagName==='DETAILS'){node.open=true;node.scrollIntoView()}}
+window.addEventListener('hashchange',reveal);reveal();
 function adjust(select){
  const f=select.form,m=select.value;
  f.querySelector('[data-profile]').hidden=m==='manual';

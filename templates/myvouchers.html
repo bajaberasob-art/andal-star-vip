@@ -99,7 +99,7 @@
                         </h2>
                     </div>
                     <div class="bg-emerald-500/10 text-emerald-400 text-[9px] font-bold px-3 py-1.5 rounded-xl border border-emerald-500/30 flex items-center gap-1.5 shadow-[0_0_10px_rgba(16,185,129,0.2)]">
-                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> جاهز
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> تم التسليم
                     </div>
                 </div>
 
@@ -116,7 +116,7 @@
                     </div>
                     
                     <div class="flex gap-3 relative z-10">
-                        <button onclick="copyWalletCode('{{ v.mikrotik_username }}')" class="btn-action-sm btn-copy" onmousedown="playGlassSound()">
+                        <button onclick='copyWalletCode({{v.mikrotik_username|tojson}})' class="btn-action-sm btn-copy" onmousedown="playGlassSound()">
                             <i class="fas fa-copy text-lg"></i> نسخ الكود
                         </button>
 

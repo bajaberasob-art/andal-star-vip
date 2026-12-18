@@ -1,0 +1,9 @@
+{% extends "office.html" %}{% set title="سجل العمليات" %}
+{% block actions %}{{tools()}}{% endblock %}
+{% block content %}
+<form class="box filter">{{dates()}}<label>نوع العملية<select name="kind"><option value="">الكل</option>{% for k in kinds %}<option {{'selected' if k==kind}}>{{k}}</option>{% endfor %}</select></label>
+<label>معرّف الزبون<input name="uid" type="number" value="{{uid or ''}}"></label><label>بحث في التفاصيل<input type="search" name="q" value="{{request.args.get('q','')}}"></label><button>بحث</button></form>
+<small>يبدأ هذا السجل من تفعيل التحديث. الحركات الأقدم موجودة في كشوف الزبائن والمبيعات.</small>
+<section class="box spaced">{% for e in events %}<div class="item"><div class="split"><b>{{e.kind}}</b><small dir="ltr">#{{e.id}} · {{e.created}} UTC</small></div>
+<p>{{e.detail}}</p><small>المنفذ #{{e.actor}} {% if e.uid %} · <a href="/admin/statement/{{e.uid}}">الزبون #{{e.uid}}</a>{% endif %}</small></div>{% else %}<p class="empty">لا توجد عمليات مطابقة.</p>{% endfor %}</section>{{pager()}}
+{% endblock %}

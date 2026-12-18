@@ -75,6 +75,7 @@ def setup(app, db, User):
         action = form.get("action")
         if action == "stop" and row:
             row.enabled = False
+            app.extensions["andal_audit"]("إيقاف الربط", "MikroTik")
             db.session.commit()
             flash("توقف الإصدار المباشر. يستمر البيع من المخزون.", "success")
             return redirect(request.path)
@@ -105,9 +106,7 @@ def setup(app, db, User):
                 )
             )
         ):
-            flash(
-                "راجع الحقول. أدخل كلمة مرور الراوتر عند تغيير عنوانه أو حسابه أو شهادته.", "error"
-            )
+            flash("راجع الحقول. أدخل كلمة مرور الراوتر عند تغيير عنوانه أو حسابه أو شهادته.", "error")
             return redirect(request.path)
         try:
             catalog = mikrotik.profiles(cfg)
@@ -128,8 +127,11 @@ def setup(app, db, User):
                 row.catalog = catalog
                 row.tested = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
                 db.session.add(row)
+                app.extensions["andal_audit"]("حفظ الربط", "نجح التحقق من البروفايلات")
                 db.session.commit()
                 flash("نجح الاتصال وحُفظت الإعدادات والبروفايلات", "success")
+                if form.get("compare"):
+                    return app.extensions["scan_inventory"]()
                 return redirect("/admin/stock")
             flash("نجح الاتصال دون حفظ. أدخل كلمة المرور مجددًا عند الحفظ.", "success")
             return render_template(

@@ -133,7 +133,7 @@
             <div class="flex justify-between items-center bg-[var(--bg-primary)] border border-[var(--border)] rounded-2xl p-4 shadow-inner">
                 <div class="text-right">
                     <p class="text-[9px] text-[var(--text-muted)] mb-1 font-bold uppercase tracking-widest">المدفوع</p>
-                    <p class="text-lg font-black text-[var(--accent)]" style="font-family: 'Cormorant Garamond', serif;">{{ final_price | round(0) | int }} <span class="text-[9px] font-sans text-[var(--text-primary)]">ر.ي</span></p>
+                    <p class="text-lg font-black text-[var(--accent)]" style="font-family: 'Cormorant Garamond', serif;">{{ final_price|money }} <span class="text-[9px] font-sans text-[var(--text-primary)]">ر.ي</span></p>
                 </div>
                 <div class="w-[1px] h-8 bg-[var(--border-bright)]"></div>
                 <div class="text-left">
@@ -209,7 +209,7 @@
     // ── دالة النسخ باستخدام نظام التنبيهات الموحد ──
     function copyVoucher() {
         if(typeof playGlassSound === 'function') playGlassSound();
-        const text = "{{ voucher.mikrotik_username }}";
+        const text = {{ voucher.mikrotik_username|tojson }};
 
         navigator.clipboard.writeText(text).then(() => {
             if(navigator.vibrate) navigator.vibrate(50);
@@ -250,7 +250,7 @@
             '',
             '📦 الباقة: ' + packageName,
             '🔐 كود الدخول: ' + voucherCode,
-            '💳 المبلغ المدفوع: {{ final_price | round(0) | int }} ر.ي',
+            '💳 المبلغ المدفوع: {{ final_price|money }} ر.ي',
             '📅 تاريخ الشراء: ' + purchaseDate,
             '',
             'احتفظ بهذه الرسالة لتسهيل الرجوع إلى بيانات الكرت.',

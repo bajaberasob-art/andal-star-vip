@@ -171,7 +171,7 @@
         <button class="chip" onclick="filterCategory('شهر', this)" onmousedown="playGlassSound()">شهرية</button>
     </div>
 
-    <form id="orderForm" method="post"><input type="hidden" name="csrf" value="{{ card_csrf() }}"><input type="hidden" name="order" value="{{ order_token() }}"></form>
+    <form id="orderForm" method="post"><input type="hidden" name="csrf" value="{{ card_csrf() }}"><input type="hidden" name="expected" id="expected"><input type="hidden" name="order" value="{{ order_token() }}"></form>
     {% if recommendation and (recommendation.automatic or recommendation.available_count) %}
     <div class="smart-pick-card stagger-2 mb-6" onclick='openConfirmSheet({{ recommendation.id }}, {{ recommendation.name|tojson }}, {{ recommendation.final_price }})'>
         <div class="flex items-center gap-2 mb-3 relative z-10">
@@ -184,7 +184,7 @@
                 <p class="text-[11px] text-[var(--text-muted)] font-bold">{{ recommendation.description }}</p>
             </div>
             <div class="text-left shrink-0">
-                <span class="font-black text-3xl" style="color: var(--accent); font-family: 'Cormorant Garamond', serif;">{{ recommendation.final_price | round(0) | int }}</span>
+                <span class="font-black text-3xl" style="color: var(--accent); font-family: 'Cormorant Garamond', serif;">{{ recommendation.final_price|money }}</span>
                 <span class="text-[10px] text-[var(--text-primary)] uppercase font-bold tracking-widest block mt-1">ر.ي</span>
             </div>
         </div>
@@ -211,9 +211,9 @@
             <h3 class="text-sm font-black text-[var(--text-primary)] mb-1">{{ p.name }}</h3>
             <p class="text-[10px] font-bold text-[var(--text-muted)] leading-tight h-8 overflow-hidden opacity-70">{{ p.description }}</p>
 
-            <div class="app-card-price">{{ p.final_price | round(0) | int }}<span class="text-[10px] text-[var(--accent)] font-bold ml-1 uppercase" style="font-family: 'Cairo', sans-serif;">ر.ي</span></div>
+            {% if p.has_offer %}<small style="font-size:10px">{{p.discount_info}}</small>{% endif %}<div class="app-card-price">{{ p.final_price|money }}<span class="text-[10px] text-[var(--accent)] font-bold ml-1 uppercase" style="font-family: 'Cairo', sans-serif;">ر.ي</span></div>
 
-            {% if p.automatic %}<p class="text-xs mt-2">إصدار فوري عند الطلب</p>
+            {% if p.automatic %}<p class="text-xs mt-2">إصدار عند الطلب</p>
             {% elif not p.available_count %}<p class="text-xs mt-2">نفدت الكروت</p>
             {% else %}<div class="scarcity-bar">
                 {% if p.available_count > 50 %}
@@ -299,6 +299,7 @@
     function openConfirmSheet(id, name, price) {
         if(typeof playGlassSound === 'function') playGlassSound();
         selectedPkgId = id;
+        document.getElementById("expected").value=price;
         document.getElementById('sheetPkgName').innerText = name;
         document.getElementById('sheetPrice').innerText = price + ' ر.ي';
         document.getElementById('confirmSheet').classList.add('open');

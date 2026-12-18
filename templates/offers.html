@@ -129,8 +129,8 @@
                 احصل على هذا الخصم عند شرائك <span class="text-[var(--text-primary)] border-b border-[var(--accent)] pb-0.5">{{ offer.package.name }}</span>
             </p>
 
-            <form method="post" action="/buy/{{ offer.package_id }}" onsubmit="return confirm('تأكيد شراء الباقة؟')"><input type="hidden" name="csrf" value="{{ card_csrf() }}"><input type="hidden" name="order" value="{{ order_token() }}"><button type="submit" onclick="playGlassSound()" class="btn-buy-promo">
-                <i class="fas fa-shopping-cart"></i> شراء العرض الآن
+            <form method="post" action="/buy/{{ offer.package_id }}" onsubmit="return confirm('تأكيد شراء الباقة؟')"><input type="hidden" name="csrf" value="{{ card_csrf() }}"><input type="hidden" name="expected" value="{{offer.final_price}}"><input type="hidden" name="order" value="{{ order_token() }}"><button type="submit" onclick="playGlassSound()" class="btn-buy-promo">
+                <i class="fas fa-shopping-cart"></i> شراء بـ {{offer.final_price|money}} ر.ي
             </button></form>
         </div>
         {% else %}
