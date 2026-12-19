@@ -25,6 +25,8 @@ def install(app, db, Package, Voucher, User):
 
     app.extensions["router_active"] = active
     app.extensions["router_summary"] = summary
+    import hotspot_review
+    hotspot_review.install(app, db, User, active, summary)
 
     class Issue(db.Model):
         mode = db.Column(db.String(12), nullable=False)
