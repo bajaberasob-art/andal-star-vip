@@ -96,6 +96,7 @@
                         </p>
                         <h2 class="text-xl font-black text-[var(--text-primary)]">
                             {{ v.package.name if v.package else 'باقة إنترنت' }}
+                            {% if v.id in issued %}<small style="display:block">{{issued[v.id].mb|gb}} جيجا · {{issued[v.id].hotspot_days}} يوم من أول دخول</small>{% endif %}
                         </h2>
                     </div>
                     <div class="bg-emerald-500/10 text-emerald-400 text-[9px] font-bold px-3 py-1.5 rounded-xl border border-emerald-500/30 flex items-center gap-1.5 shadow-[0_0_10px_rgba(16,185,129,0.2)]">

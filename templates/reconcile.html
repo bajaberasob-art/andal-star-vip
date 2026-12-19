@@ -19,7 +19,7 @@
 {% if latest and r.vid and ((r.status=='available' and r.result!='match') or (r.status=='held' and r.result=='match')) %}
 <form method="post" action="/admin/reconcile/{{r.vid}}" data-confirm="تأكيد تغيير حالة البيع في الموقع فقط؟">{{csrf()}}<input type="hidden" name="scan" value="{{scan.id}}"><button class="alt spaced">{{'إيقاف البيع محليًا' if r.status=='available' else 'إعادة للبيع بعد التطابق'}}</button></form>{% endif %}
 {% if r.suggestions %}<p class="muted">ظهرت هذه الإعدادات في كروت الباقة. راجعها قبل الحفظ.</p>
-{% for item in r.suggestions %}<div class="item"><bdi>{{'Hotspot' if item.mode=='hotspot' else 'User Manager'}} · {{item.profile}} {% if item.mb %}· {{item.mb}} MB{% endif %}</bdi> · {{item.count}} كرت
+{% for item in r.suggestions %}<div class="item"><bdi>{{'Hotspot' if item.mode=='hotspot' else 'User Manager'}} · {{item.profile}} {% if item.mb %}· {{item.mb|gb}} جيجا{% endif %}</bdi> · {{item.count}} كرت
 {% if latest %}<a class="btn alt" href="/admin/stock?suggest={{scan.id}}#pack-{{r.pid}}">مراجعة المقترحات</a>{% endif %}</div>{% endfor %}{% endif %}
 {% if r.kind=='package' and r.pid %}<a href="/admin/stock#pack-{{r.pid}}">راجع ربط الباقة ←</a>{% endif %}</article>
 {% else %}<p class="box wide">لا توجد نتائج مطابقة.</p>{% endfor %}</div>{{pager()}}

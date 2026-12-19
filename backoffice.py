@@ -861,7 +861,8 @@ def install(app, db, m):
             old = f"{p.name} · {p.price:g}"
             p.name = name
             p.price = price
-            p.validity_days = integer("days", 1, 3650)
+            supplied = db.session.get(Supply, p.id)
+            p.validity_days = (supplied and supplied.hotspot_days) or integer("days", 1, 3650)
             p.description = text("desc", 200, False)
             state = db.session.get(ProductState, p.id) or ProductState(pid=p.id)
             state.hidden = "hidden" in request.form

@@ -246,6 +246,10 @@ with app.app_context():
     db.create_all()
 
     with db.engine.begin() as conn:
+        for table in ("supply", "issue"):
+            if "hotspot_days" not in {c["name"] for c in inspect(conn).get_columns(table)}:
+                optional = "IF NOT EXISTS " if conn.dialect.name == "postgresql" else ""
+                conn.execute(text(f'ALTER TABLE "{table}" ADD COLUMN {optional}hotspot_days INTEGER'))
         columns = {c["name"] for c in inspect(conn).get_columns(User.__tablename__)}
         for field, definition in (
             ("webauthn_cred_id", "VARCHAR(250)"),
@@ -682,7 +686,8 @@ def purchase(package_id):
         except Exception:
             db.session.rollback()
         flash(f'✅ تم شراء {package.name} بنجاح!', 'success')                                             
-        return render_template('voucher_success.html', voucher=voucher, package=package, final_price=final_price)
+        return render_template('voucher_success.html', voucher=voucher, package=package, final_price=final_price,
+                               issued=db.session.get(app.extensions["card_issue"], voucher.id))
 
     except sqlalchemy.exc.OperationalError:
         db.session.rollback()
@@ -697,7 +702,11 @@ def purchase(package_id):
 def myvouchers():
     if 'user_id' not in session: return redirect('/login')
     vouchers = Voucher.query.filter_by(sold_to=session['user_id'],status='sold').order_by(Voucher.id.desc()).all()
-    return render_template('myvouchers.html', vouchers=vouchers)
+    issue_model = app.extensions["card_issue"]
+    issued = {i.voucher_id: i for i in issue_model.query.join(Voucher, issue_model.voucher_id == Voucher.id)
+              .filter(Voucher.sold_to == session['user_id'], Voucher.status == 'sold',
+                      issue_model.hotspot_days.isnot(None))}
+    return render_template('myvouchers.html', vouchers=vouchers, issued=issued)
 
 @app.route('/history')
 def history():

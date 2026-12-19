@@ -1,0 +1,25 @@
+{% extends "office.html" %}{% set title="أيام Hotspot من أول دخول" %}
+{% block actions %}<a class="btn alt" href="/admin/stock">مركز الكروت</a>{% endblock %}
+{% block content %}
+<style>.hooks textarea{display:block;width:100%;box-sizing:border-box;min-height:160px;direction:ltr;text-align:left;font:13px/1.6 monospace;white-space:pre;overflow:auto}.hooks h2{margin-top:0}.hooks p{line-height:1.8}.hooks section{min-width:0}</style>
+<div class="hooks">
+<p class="note">لـ RouterOS 6 بتنسيق التاريخ dec/19/2026. تأكد من صحة ساعة الراوتر والمنطقة الزمنية. يبدأ العد مع أول دخول، ويستمر عند الفصل. تعمل المتابعة على الراوتر حتى لو توقّف الموقع. قد يتأخر فصل جلسة مفتوحة حتى 30 ثانية.</p>
+<section class="box">
+<h2>١ · إعداد البروفايل</h2>
+<p>في WinBox افتح IP → Hotspot → User Profiles. اختر بروفايل مخصصًا لكروت الموقع، مثل نسخة من Andel باسم جديد. اترك البروفايل الأصلي كما هو. في Scripts ألصق النص في On Login الفارغ، واحفظ. لا تستخدم سكربتًا آخر يغيّر التعليق على الكرت.</p>
+<label>نص On Login<textarea id="loginHook" readonly dir="ltr">{{login}}</textarea></label>
+<button type="button" data-copy="loginHook">نسخ نص أول دخول</button>
+</section>
+<section class="box spaced">
+<h2>٢ · إضافة مؤقت واحد لكل الباقات</h2>
+<p>من System → Scheduler أضف مهمة مفعّلة باسم <bdi>{{schedule}}</bdi>. اضبط Start Time على 00:00:00 وتاريخ البدء اليوم، وInterval على 00:00:30. اختر صلاحيات read وwrite. ضع النص التالي في On Event واحفظ. تأكد أن Run Count يزيد.</p>
+<label>نص On Event<textarea id="sweepHook" readonly dir="ltr">{{sweep}}</textarea></label>
+<button type="button" data-copy="sweepHook">نسخ نص المؤقت</button>
+</section>
+<section class="box spaced"><h2>٣ · فحص الإعداد قبل البيع</h2>
+<p>حدّث قائمة البروفايلات من <a href="/admin/mikrotik">اتصال MikroTik</a> إذا أضفت بروفايلًا جديدًا. الفحص يقرأ الإعدادات فقط. بعدها اربط الباقة بالبروفايل وحدد الجيجا والأيام. اختبر كرتًا واحدًا وتأكد بعد الدخول من تغير آخر رقم في التعليق من صفر إلى موعد الانتهاء.</p>
+<form method="post">{{csrf()}}<label>بروفايل Hotspot<select required name="profile"><option value="">اختر البروفايل</option>{% for name in catalog.get('hotspot',[]) %}<option>{{name}}</option>{% endfor %}</select></label><button>فحص الإعدادات دون إصدار كرت</button></form>
+<p>تُطبّق الأيام على كروت Hotspot الجديدة التي يصدرها الموقع. الكروت اليدوية والقديمة تحتفظ بإعداداتها، وباقات User Manager تتبع صلاحية البروفايل نفسه.</p></section>
+</div>
+<script nonce="{{g.office_nonce}}">document.querySelectorAll('[data-copy]').forEach(btn=>btn.onclick=async()=>{const field=document.getElementById(btn.dataset.copy);try{await navigator.clipboard.writeText(field.value);btn.textContent='تم النسخ'}catch{field.focus();field.select();btn.textContent='انسخ النص المحدد يدويًا'}})</script>
+{% endblock %}

@@ -1,7 +1,7 @@
 {% extends "office.html" %}{% set title="مركز الكروت" %}{% block actions %}<a class="btn" href="/admin/reconcile">مطابقة MikroTik</a>{% endblock %}
 {% block content %}
 <style>
-.cc *{box-sizing:border-box}.cc a{color:inherit}.cc{color:var(--text-primary);font-size:14px;line-height:1.8;padding-bottom:110px}
+.cc *{box-sizing:border-box}.cc [hidden]{display:none!important}.cc a{color:inherit}.cc{color:var(--text-primary);font-size:14px;line-height:1.8;padding-bottom:110px}
 .cc .panel,.cc details{border:1px solid var(--border-bright);border-radius:19px;padding:16px;margin:12px 0;background:var(--bg-card)}
 .cc .hero{background:linear-gradient(125deg,#102f43,#103c40);color:white;border:0}
 .cc h1{font-size:23px;font-weight:900}.cc h2{font-size:17px;font-weight:900;margin-top:24px}
@@ -37,15 +37,15 @@
 </div>
 <nav><a href="/admin/add_voucher">＋ رفع كروت</a><a href="/admin/packages">الباقات والأسعار</a><a href="#records">السجل ↓</a></nav>
 </div>
-<h2>الإصدار حسب الباقة</h2>
-<small>عند تعذّر الإصدار نستخدم كرتًا جاهزًا من نفس الباقة، ثم الاحتياطي اليدوي.</small>
+<h2>الإصدار حسب الباقة</h2><a class="btn" href="/admin/hotspot-days">إعداد أيام Hotspot وفحصها</a><br>
+<small>الأولوية لكرت جديد من البروفايل المرتبط بكل طلب، حتى لو كان المخزون صفرًا. عند التعذر نستخدم احتياطي الباقة نفسها فقط.</small>
 {% for p in packages %}
 {% set c=p.cfg %}
 {% set mode=c.mode if c else 'manual' %}
 <details id="pack-{{p.id}}">
 <summary>
 <div class="line"><b>{{ p.name }} · {{ '%g'|format(p.price) }} ر.ي</b><span class="pill">{{ modes[mode] }}{{ ' · متوقف' if c and c.paused }}</span></div>
-{% if mode!='manual' %}<small>{{ c.profile }} {% if c.mb %} · {{ c.mb }} ميجابايت{% endif %}</small>{% endif %}
+{% if mode!='manual' %}<small>{{ c.profile }} {% if c.mb %} · {{ c.mb|gb }} جيجا{% if c.hotspot_days %} · {{c.hotspot_days}} يوم من أول دخول{% else %} · لم تُضبط الأيام{% endif %}{% endif %}</small>{% endif %}
 <div class="stats"><div>يدوي <b>{{ p.manual }}</b></div><div>آلي <b>{{ p.auto }}</b></div><div>مباع <b>{{ p.sold }}</b></div></div>
 {% if p.manual <= (c.low if c else 5) %}<span class="warn">الاحتياطي اليدوي {{ 'منتهٍ' if not p.manual else 'منخفض' }}</span>{% endif %}
 {% if mode!='manual' and connected and not c.paused %}
@@ -59,11 +59,18 @@
 <form method="post" action="/admin/stock/{{ p.id }}" class="fields">
 <input type="hidden" name="csrf" value="{{ card_csrf() }}">
 {% if mode=='manual' and suggestions.get(p.id) %}<div class="wide"><p>تعبئة من الكروت السابقة · لن يتغيّر الربط حتى تحفظ</p>
-{% for item in suggestions[p.id] %}<button type="button" class="soft" data-mode="{{item.mode}}" data-profile-name="{{item.profile}}" data-size="{{item.mb}}" onclick="const f=this.form;f.elements.mode.value=this.dataset.mode;f.elements.profile.value=this.dataset.profileName;f.elements.mb.value=this.dataset.size||'';adjust(f.elements.mode)">{{modes[item.mode]}} · {{item.profile}} {% if item.mb %}· {{item.mb}} MB{% endif %} ({{item.count}} كرت)</button>{% endfor %}</div>{% endif %}
+{% for item in suggestions[p.id] %}<button type="button" class="soft" data-mode="{{item.mode}}" data-profile-name="{{item.profile}}" data-size="{{item.mb|gb if item.mb else 0}}" onclick="const f=this.form;f.elements.mode.value=this.dataset.mode;f.elements.profile.value=this.dataset.profileName;f.elements.gb.value=Number(this.dataset.size)||'';adjust(f.elements.mode)">{{modes[item.mode]}} · {{item.profile}} {% if item.mb %}· {{item.mb|gb}} جيجا{% endif %} ({{item.count}} كرت)</button>{% endfor %}</div>{% endif %}
+{% if mode=='manual' and connected %}
+{% set preferred = (p.price|int|string)~"RY" %}
+{% if p.price == p.price|int and 100<=p.price<=3000 and preferred in catalog.get('manager',[]) %}
+<button class="soft wide" type="button" data-choice="{{preferred}}" onclick="const f=this.form; f.elements.mode.value='manager';f.elements.profile.value=this.dataset.choice;adjust(f.elements.mode)">اختيار User Manager · {{preferred}} ثم راجع واحفظ</button>
+{% endif %}{% endif %}
 <label class="wide">طريقة الإصدار<select name="mode" onchange="adjust(this)">{% for k,v in modes.items() %}<option value="{{ k }}" {{ 'selected' if k==mode }}>{{ v }}</option>{% endfor %}</select></label>
 <label class="wide" data-profile>اسم البروفايل في المايكروتيك<input dir="ltr" maxlength="64" name="profile" value="{{ c.profile if c else '' }}"></label>
 <small class="wide" data-um>الحجم والمدة من بروفايل User Manager. اختر بروفايل تبدأ صلاحيته عند أول استخدام.</small>
-<label class="wide" data-mb>الحجم بالميجابايت (١ جيجا = ١٠٢٤ ميجا)<input type="number" name="mb" min="1" max="10000000" value="{{ c.mb if c and c.mb else '' }}"></label>
+<label data-hot>الحجم بالجيجا<input type="number" inputmode="decimal" dir="ltr" name="gb" min="0.0009765625" max="9765.625" step="any" required placeholder="1" value="{{ c.mb|gb if c and c.mb else '' }}"></label>
+<label data-hot>الأيام من أول دخول<input type="number" inputmode="numeric" dir="ltr" name="days" required min="1" max="3650" value="{{c.hotspot_days if c and c.hotspot_days else p.validity_days}}"></label>
+<small class="wide" data-hot>كل جيجا تساوي ١٠٢٤ ميجا. تُقرّب الكسور لأقرب ميجا. تبدأ المدة عند أول دخول وتستمر بعد قطع الاتصال. ينتهي الكرت بانقضاء المدة أو نفاد الحجم، أيهما أولًا. <a href="/admin/hotspot-days">إعداد الراوتر مرة واحدة وفحصه</a></small>
 <label>طول رقم الكرت<input name="digits" type="number" min="9" max="16" required value="{{ c.digits if c else 12 }}"></label>
 <label>تنبيه عند بقاء<input name="low" type="number" min="0" max="5000" required value="{{ c.low if c else 5 }}"></label>
 <label class="wide"><input type="checkbox" style="display:inline;width:auto" name="paused" {{ 'checked' if c and c.paused }}> إيقاف الإصدار الجديد والاكتفاء بالمخزون</label>
@@ -94,7 +101,7 @@
 <div class="line"><b>{{v.package.name if v.package else 'باقة سابقة'}} · {{modes[i.mode] if i else 'يدوي'}}</b><span class="{{'warn' if v.status=='review' else 'pill'}}">{{states.get(v.status,v.status)}}</span></div>
 <div class="line"><button class="soft" dir="ltr" title="إظهار رقم الكرت" data-code="{{v.mikrotik_username}}" onclick="this.textContent=this.dataset.code">•••• {{v.mikrotik_username[-4:]}}</button>
 {% if u %}<a href="/admin/statement/{{u.id}}">{{u.full_name}} · {{u.phone}}</a>{% endif %}</div>
-<small><a href="/admin/reconcile?vid={{v.id}}">مطابقة الكرت #{{v.id}}</a> · {{v.sold_at or ''}} {% if i %}{{i.profile}}{% endif %}</small>
+<small><a href="/admin/reconcile?vid={{v.id}}">مطابقة الكرت #{{v.id}}</a> · {{v.sold_at or ''}} {% if i %}{{i.profile}}{% if i.hotspot_days %} · {{i.mb|gb}} جيجا · {{i.hotspot_days}} يوم من أول دخول{% endif %}{% endif %}</small>
 {% if v.status=='review' %}{% if reasons.get('issue:'~v.id) %}<p class="warn">{{reasons.get('issue:'~v.id)}}</p>{% endif %}<small>موقوف عن البيع. طابق الرقم والبروفايل مع الراوتر قبل أي إجراء.</small>{% endif %}
 </div>
 {% else %}لا توجد كروت مطابقة.{% endfor %}
@@ -135,9 +142,11 @@ function adjust(select){
  const f=select.form,m=select.value;
  f.querySelector('[data-profile]').hidden=m==='manual';
  f.querySelector('[data-um]').hidden=m!=='manager';
- f.querySelector('[data-mb]').hidden=m!=='hotspot';
- f.elements.mb.disabled=m!=='hotspot';
- f.elements.mb.required=m==='hotspot';
+ f.querySelectorAll('[data-hot]').forEach(node=>node.hidden=m!=='hotspot');
+ for(const input of [f.elements.gb,f.elements.days]){
+   input.disabled=m!=='hotspot';
+   input.required=m==='hotspot';
+ }
  f.elements.profile.setAttribute('list','list-'+m);
  f.elements.profile.required=m!=='manual';
 }

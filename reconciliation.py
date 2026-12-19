@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from flask import abort, flash, redirect, render_template, request
 import mikrotik
+from hotspot_expiry import tagged_days
 
 LABELS = {
     "match": "مطابق",
@@ -15,6 +16,7 @@ LABELS = {
     "mode": "مصدر مختلف",
     "profile": "بروفايل مختلف",
     "quota": "حجم مختلف",
+    "days": "مدة مختلفة",
     "unknown": "بيانات غير كافية",
     "unmapped": "باقة غير مربوطة",
     "absent": "البروفايل غير موجود",
@@ -32,7 +34,7 @@ def snapshot(cfg):
                 "hotspot",
                 mikrotik.HOT,
                 "name",
-                "name,profile,disabled,limit-bytes-total,bytes-in,bytes-out,uptime",
+                "name,profile,disabled,limit-bytes-total,comment,bytes-in,bytes-out,uptime",
             ),
             (
                 "manager",
@@ -77,6 +79,7 @@ def snapshot(cfg):
                         mode=mode,
                         profile=profile,
                         limit=row.get("limit-bytes-total"),
+                        days=tagged_days(row.get("comment")),
                         disabled=row.get("disabled"),
                         used=used,
                         owner=row.get("customer"),
@@ -108,6 +111,8 @@ def compare(v, cfg, rows, customer):
     if cfg.mode == "hotspot":
         if r["limit"] is None:
             return "unknown"
+        if r.get("days") is not None and r["days"] != getattr(cfg, "hotspot_days", None):
+            return "days"
         if int(r["limit"]) != cfg.mb * 1024**2:
             return "quota"
     if r["disabled"] is None:
@@ -156,7 +161,7 @@ def install_reconciliation(app, db, Package, Voucher, Supply, audit, export):
 
         def label(mode, profile, limit=None):
             title = "Hotspot" if mode == "hotspot" else "User Manager"
-            size = f" · {int(limit)/1048576:g} MB" if mode == "hotspot" and limit is not None else ""
+            size = f" · {int(limit)/1073741824:g} جيجا" if mode == "hotspot" and limit is not None else ""
             return f"{title} / {profile or '؟'}{size}"
 
         def expected(c):

@@ -129,6 +129,7 @@
         <div class="p-8 pb-10 text-center">
             <p class="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-widest mb-1">تفاصيل الباقة</p>
             <h2 class="text-xl font-black text-[var(--text-primary)] mb-6">{{ package.name }}</h2>
+            {% if issued and issued.hotspot_days %}<p>{{ issued.mb|gb }} جيجا · {{issued.hotspot_days}} يوم من أول دخول، حتى لو فصلت الاتصال.</p>{% endif %}
 
             <div class="flex justify-between items-center bg-[var(--bg-primary)] border border-[var(--border)] rounded-2xl p-4 shadow-inner">
                 <div class="text-right">

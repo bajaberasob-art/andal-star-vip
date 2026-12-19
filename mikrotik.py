@@ -8,6 +8,7 @@ import ssl
 from contextlib import contextmanager
 from functools import partial
 import librouteros
+import hotspot_expiry as expiry
 
 HOT = "/ip/hotspot/user"
 UM = "/tool/user-manager/user"
@@ -42,7 +43,7 @@ def failure_reason(exc):
 
 def lookup(api, path, field, name):
     fields = ("username,customer,actual-profile,comment" if path == UM
-              else "name,profile,limit-bytes-total")
+              else "name,profile,limit-bytes-total,comment")
     return list(api.rawCmd(path + "/print", "?" + field + "=" + name,
                            "=.proplist=.id,disabled," + fields))
 
@@ -61,15 +62,22 @@ def issue(api, job, customer):
         if not 1 <= job["mb"] <= 10000000:
             raise ValueError("invalid quota")
         quota = job["mb"] * 1024**2
+        extra = {}
+        if job.get("hotspot_days"):
+            job["stage"] = "فحص صلاحية الأيام من أول دخول"
+            if not expiry.ready(api, profile):
+                raise IssuanceError("أكمل إعداد أول دخول والجدولة من مركز الكروت قبل الإصدار")
+            extra["comment"] = expiry.tag(job["hotspot_days"])
         job["stage"] = "إنشاء حساب Hotspot"
         list(api(HOT + "/add", name=number, password="", profile=profile,
-                 **{"limit-bytes-total": quota}))
+                 **{"limit-bytes-total": quota, **extra}))
         job["stage"] = "تأكيد حجم وبروفايل Hotspot"
         rows = lookup(api, HOT, "name", number)
         return (len(rows) == 1 and str(rows[0].get("name")) == number
                 and rows[0].get("disabled") is False
                 and str(rows[0].get("profile")) == profile
-                and int(rows[0].get("limit-bytes-total", 0)) == quota)
+                and int(rows[0].get("limit-bytes-total", 0)) == quota
+                and (not extra or rows[0].get("comment") == extra["comment"]))
 
     job["stage"] = "فحص بروفايل User Manager"
     profiles = list(api.rawCmd("/tool/user-manager/profile/print", "=.proplist=name,owner",

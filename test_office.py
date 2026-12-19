@@ -322,7 +322,7 @@ class Office(unittest.TestCase):
         ):
             self.post("reconcile")
         self.assertIn(b"old-5G", self.a.get("/admin/reconcile").data)
-        self.assertIn(b'data-size="5120"', self.a.get("/admin/stock?suggest=1").data)
+        self.assertIn(b'data-size="5"', self.a.get("/admin/stock?suggest=1").data)
         with app.app_context():
             self.assertIsNone(db.session.get(Supply, 2))
 

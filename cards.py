@@ -1,5 +1,6 @@
 """Card supply and fulfilment. Existing vouchers without an Issue are manual."""
 
+import hotspot_expiry as expiry
 import mikrotik
 import router_settings
 import secrets
@@ -14,10 +15,12 @@ def install(app, db, Package, Voucher, User):
         profile = db.Column(db.String(64), nullable=False)
         mode = db.Column(db.String(12), nullable=False)
         mb = db.Column(db.Integer, nullable=False)
+        hotspot_days = db.Column(db.Integer)
         digits = db.Column(db.Integer, nullable=False)
         paused = db.Column(db.Boolean, nullable=False, default=False)
         low = db.Column(db.Integer, nullable=False)
 
+    app.jinja_env.filters["gb"] = expiry.gigabytes
     active, summary = router_settings.setup(app, db, User)
 
     app.extensions["router_active"] = active
@@ -26,10 +29,13 @@ def install(app, db, Package, Voucher, User):
     class Issue(db.Model):
         mode = db.Column(db.String(12), nullable=False)
         mb = db.Column(db.Integer, nullable=False)
+        hotspot_days = db.Column(db.Integer)
         order = db.Column(db.String(48), unique=True)
         created = db.Column(db.BigInteger, nullable=False)
         voucher_id = db.Column(db.Integer, db.ForeignKey("voucher.id"), primary_key=True)
         profile = db.Column(db.String(64), nullable=False)
+
+    app.extensions["card_issue"] = Issue
 
     class Receipt(db.Model):
         token = db.Column(db.String(64), primary_key=True)
@@ -95,6 +101,7 @@ def install(app, db, Package, Voucher, User):
             profile=cfg.profile,
             mode=cfg.mode,
             mb=cfg.mb,
+            hotspot_days=cfg.hotspot_days,
             order=order,
             created=int(time.time()),
         )
@@ -107,6 +114,7 @@ def install(app, db, Package, Voucher, User):
             stage="الاتصال بالراوتر",
             mode=cfg.mode,
             mb=cfg.mb,
+            hotspot_days=cfg.hotspot_days,
             profile=cfg.profile,
             username=db.session.get(Voucher, vid).mikrotik_username,
         )
@@ -140,10 +148,11 @@ def install(app, db, Package, Voucher, User):
         token = request.form.get("order", "")
         if len(token) != 48 or not token.isalnum():
             abort(400)
+        cfg = Supply.query.filter_by(package_id=pid).with_for_update().first()
+        # Check idempotency after taking the package supply lock.
         if db.session.get(Receipt, token) or Issue.query.filter_by(order=token).first():
             g.order_repeated = True
             return None
-        cfg = Supply.query.filter_by(package_id=pid).with_for_update().first()
         v = None
         if cfg and not cfg.paused and cfg.mode != "manual":
             connection = active()
@@ -152,19 +161,55 @@ def install(app, db, Package, Voucher, User):
         if not v:
             v = (
                 inventory(pid)
+                .filter(Voucher.sold_to.is_(None), ~Receipt.query.filter(Receipt.voucher_id == Voucher.id).exists())
                 .order_by(Issue.voucher_id.is_(None), Voucher.id)
-                .with_for_update(of=Voucher)
+                .with_for_update(of=Voucher, skip_locked=True)
                 .first()
             )
+            if v:
+                # Conditional claim also protects databases that ignore SELECT FOR UPDATE.
+                claimed = Voucher.query.filter_by(id=v.id, status="available", sold_to=None).update(
+                    {"status": "ready"}, synchronize_session=False)
+                if claimed != 1:
+                    return None
+                db.session.refresh(v)
         if v:
             db.session.add(Receipt(token=token, voucher_id=v.id))
         return v
+
+    @app.get("/admin/hotspot-days")
+    def hotspot_days_help():
+        if session.get("role") != "admin":
+            abort(403)
+        return render_template("hotspot_days.html", login=expiry.LOGIN, sweep=expiry.SWEEP,
+                               schedule=expiry.SCHEDULE, **summary())
+
+    @app.post("/admin/hotspot-days")
+    def check_expiry():
+        if session.get("role") != "admin":
+            abort(403)
+        profile = request.form.get("profile", "").strip()
+        connection = active()
+        if not connection or profile not in summary()["catalog"].get("hotspot", []):
+            flash("اختر بروفايل Hotspot بعد حفظ الاتصال وتحديث البروفايلات.", "error")
+        else:
+            db.session.rollback()
+            try:
+                with mikrotik.connect(connection) as api:
+                    ok = expiry.ready(api, profile)
+                if ok:
+                    flash(f"تطابق إعداد أول دخول والجدولة للبروفايل {profile}. لم يصدر كرت.", "success")
+                else:
+                    flash("لم يتطابق On Login أو المؤقت. تحقق من النص والاسم والفاصل والصلاحيات.", "error")
+            except Exception:
+                flash("تعذرت قراءة إعدادات الصلاحية. تحقق من الاتصال وصلاحية القراءة.", "error")
+        return redirect(request.path)
 
     @app.post("/admin/stock/<int:pid>")
     def configure_supply(pid):
         if session.get("role") != "admin":
             abort(403)
-        Package.query.filter_by(id=pid).with_for_update().first_or_404()
+        package = Package.query.filter_by(id=pid).with_for_update().first_or_404()
         cfg = Supply.query.filter_by(package_id=pid).with_for_update().first()
         if "batch" in request.form:
             token = request.form.get("batch", "")
@@ -183,7 +228,18 @@ def install(app, db, Package, Voucher, User):
             return jsonify(ok=bool(v), reason=g.get("issue_error", ""))
         profile = request.form.get("profile", "").strip()
         mode = request.form.get("mode")
-        mb = request.form.get("mb", type=int) if mode == "hotspot" else 0
+        mb, days = 0, None
+        if mode == "hotspot":
+            if "gb" in request.form:
+                mb = expiry.megabytes(request.form["gb"])
+                days = request.form.get("days", type=int)
+                if not days or not 1 <= days <= 3650:
+                    flash("أدخل عدد الأيام من أول دخول بين 1 و3650.", "error")
+                    return redirect("/admin/stock")
+            else:
+                # A form left open before the upgrade cannot silently clear expiry.
+                mb = request.form.get("mb", type=int)
+                days = cfg.hotspot_days if cfg else None
         digits = request.form.get("digits", type=int)
         low = request.form.get("low", type=int)
         if (
@@ -200,7 +256,7 @@ def install(app, db, Package, Voucher, User):
             flash("تحقق من البروفايل والحجم وطول الرقم وحد التنبيه", "error")
         elif (
             cfg
-            and (mode, profile, mb) != (cfg.mode, cfg.profile, cfg.mb)
+            and (mode, profile, mb, days) != (cfg.mode, cfg.profile, cfg.mb, cfg.hotspot_days)
             and any(
                 inventory(pid, status).filter(Issue.voucher_id.isnot(None)).first()
                 for status in ["available", "pending", "ready"]
@@ -211,13 +267,16 @@ def install(app, db, Package, Voucher, User):
             if not cfg:
                 cfg = Supply(package_id=pid)
                 db.session.add(cfg)
+            cfg.hotspot_days = days
+            if days:
+                package.validity_days = days
             cfg.paused = "paused" in request.form
             cfg.mode, cfg.profile, cfg.mb, cfg.low, cfg.digits = mode, profile, mb, low, digits
             app.extensions["andal_audit"](
-                "ربط باقة", f"#{pid} · {mode} · {profile} · {mb} MB · {digits} أرقام"
+                "ربط باقة", f"#{pid} · {mode} · {profile} · {digits} أرقام" + (f" · {expiry.gigabytes(mb)} جيجا · {days} يوم من أول دخول" if days else "")
             )
             db.session.commit()
-            flash("حُفظت إعدادات الباقة", "success")
+            flash("حُفظت إعدادات الباقة. افحص إعداد أيام Hotspot قبل البيع." if days else "حُفظت إعدادات الباقة", "success")
         return redirect("/admin/stock")
 
     @app.get("/admin/stock")
