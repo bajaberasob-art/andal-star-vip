@@ -27,6 +27,8 @@ def install(app, db, Package, Voucher, User):
     app.extensions["router_summary"] = summary
     import hotspot_review
     hotspot_review.install(app, db, User, active, summary)
+    import andel_cap
+    andel_cap.install(app, db, User, active)
 
     class Issue(db.Model):
         mode = db.Column(db.String(12), nullable=False)
@@ -242,6 +244,9 @@ def install(app, db, Package, Voucher, User):
                 # A form left open before the upgrade cannot silently clear expiry.
                 mb = request.form.get("mb", type=int)
                 days = cfg.hotspot_days if cfg else None
+        if mode == "hotspot" and profile == "Andel" and days and days > 30:
+            flash("الحد الأعلى لبروفايل Andel هو 30 يومًا من أول دخول.", "error")
+            return redirect("/admin/stock")
         digits = request.form.get("digits", type=int)
         low = request.form.get("low", type=int)
         if (
