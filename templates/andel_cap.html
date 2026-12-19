@@ -1,0 +1,81 @@
+{% extends "office.html" %}{% set title="سقف الثلاثين يومًا · Andel" %}
+{% block actions %}<a class="btn alt" href="/admin/hotspot-review">فحص كرت</a>{% endblock %}
+{% block content %}
+<style>
+.caps .item{display:grid;grid-template-columns:auto 1fr 2fr;align-items:center;gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+.caps input[type=checkbox]{width:20px;height:20px}.caps .danger{color:var(--warning);background:var(--sand);padding:10px;border-radius:10px}
+.caps small{display:block;color:var(--muted)}.caps progress{width:100%;accent-color:var(--accent)}
+.caps [hidden]{display:none!important}@media(max-width:630px){.caps .item{grid-template-columns:auto 1fr}.caps .item>div:last-child{grid-column:2}}
+</style>
+<div class="caps">
+<section class="box">
+<p>نحسب ٣٠ يومًا من التاريخ المسجل لأول دخول ونحافظ على المدة الأقصر. كرت ٩٠ يومًا مضى عليه ٥ أيام يبقى له ٢٥ يومًا، حتى لو فصل الجهاز. حدود البيانات ووقت الاتصال تظل سارية.</p>
+<p class="danger">الحذف نهائي من مستخدمي Hotspot المحليين فقط. راجع تواريخ التجديد في الذهبي واستبعد أي تاريخ قديم لا يمثّل بداية الاستحقاق. لن يُحذف كرت بسبب نفاد البيانات أو التعطيل وحده.</p>
+<form method="post">{{csrf()}}<button name="action" value="scan">معاينة كروت Andel دون تعديل</button></form>
+<p>لتطبيق الموعد بعد الفصل يلزم <a href="/admin/hotspot-days">مؤقت AndalExpiryV1</a> على الراوتر. اترك سكربت الدخول القديم على حاله أثناء الفحص. تبقى الكروت غير المستخدمة للمراجعة إذا لم يكن سكربت أول دخول متوافقًا.</p>
+</section>
+{% if err %}<p class="note error">{{err}}</p>{% endif %}
+{% if entries %}
+<h2>{{entries|length}} كرت · نتائج المعاينة</h2>
+<div class="bar">{% for k,v in labels.items() %}<button type="button" class="alt" data-group="{{k}}">{{v}} · {{counts[k]}}</button>{% endfor %}<button type="button" data-group="">الكل</button></div>
+<p>حدّد الكروت المطلوبة فقط. الفرز لا يلغي التحديد. اختر صفًا واحدًا للتجربة أولًا.</p>
+<form id="apply" class="box" method="post">
+{{csrf()}}
+{% if plan %}<input type="hidden" name="plan" value="{{plan}}">
+<div class="bar"><button type="button" class="alt" id="mark">تحديد المعروض المؤهل</button><button type="button" class="alt" id="clear">إلغاء كل التحديدات</button></div>{% endif %}
+<div style="max-height:52vh;overflow:auto">
+{% for e in entries %}
+<div class="item" data-action="{{e.action}}">
+{% if e.index is defined %}<input type="checkbox" name="selected" value="{{e.index}}" aria-label="اختيار {{e.mask}}">{% else %}<span>—</span>{% endif %}
+<div><bdi>{{e.mask}}</bdi> · {{labels[e.action]}}<small>{{e.reason}}</small></div>
+<div><small>الأصل {{e.days or '—'}} يوم · البداية <bdi>{{e.first or 'غير مؤكدة'}}</bdi></small>الموعد <bdi>{{e.end or '—'}}</bdi>{% if e.left %}<small>المتبقي <bdi>{{e.left}}</bdi></small>{% endif %}</div>
+</div>
+{% endfor %}
+</div>
+{% if plan %}
+<p id="total" class="danger"></p>
+<p>التثبيت يستبدل تعليق الكرت بموعد الموقع. احفظ نسخة احتياطية مشفرة للراوتر من Files → Backup ونزّلها قبل التنفيذ. أوقف التعديلات المتزامنة من الذهبي.</p>
+<label><input type="checkbox" name="backup" required value="yes"> حفظت نسخة وراجعت تواريخ الكروت المحددة وأوافق على حذف المنتهي المحدد.</label>
+<label>اكتب Andel للتأكيد<input name="confirm" required pattern="Andel" autocomplete="off"></label>
+<label>كلمة مرور إدارة الموقع<input type="password" name="password" required autocomplete="current-password"></label>
+<button id="run" disabled>تنفيذ المحدد على الراوتر</button> <button type="button" id="stop" class="alt" hidden>إيقاف بعد الكرت الحالي</button>
+<progress value="0" max="1" hidden></progress><p id="result" role="status"></p>
+{% endif %}
+</form>
+{% endif %}
+</div>
+<script nonce="{{g.office_nonce}}">
+const items=[...document.querySelectorAll('.caps .item')];
+document.querySelectorAll('[data-group]').forEach(b=>b.onclick=()=>items.forEach(i=>i.hidden=!!b.dataset.group&&i.dataset.action!==b.dataset.group));
+const form=document.querySelector('#apply'), run=document.querySelector('#run');
+if(run){
+ const selected=()=>items.filter(i=>i.querySelector('input:checked'));
+ function update(){const all=selected(), d=all.filter(i=>i.dataset.action==='delete').length;
+ document.querySelector('#total').textContent='حذف نهائي '+d+' · تثبيت الموعد '+(all.length-d);run.disabled=!all.length}
+ document.querySelector('#mark').onclick=()=>{items.filter(i=>!i.hidden).forEach(i=>{let c=i.querySelector('input');if(c)c.checked=true});update()};
+ document.querySelector('#clear').onclick=()=>{selected().forEach(i=>i.querySelector('input').checked=false);update()};
+ form.onchange=update;update();
+ const stop=document.querySelector('#stop'), progress=form.querySelector('progress'), result=document.querySelector('#result');
+ let halted=false;stop.onclick=()=>halted=true;
+ async function send(body){const r=await fetch(location.pathname,{method:'POST',body});if(!r.ok)throw Error();return r.json()}
+ form.onsubmit=async ev=>{
+ ev.preventDefault();if(run.disabled)return;
+ const body=new FormData(form);body.set('action','approve');form.elements.password.value='';
+ form.onchange=null;form.querySelectorAll('input,button').forEach(n=>n.disabled=n!==stop);
+ const stats={delete:0,cap:0,skip:0};
+ try{
+ result.textContent='جارٍ التحقق من المعاينة وكلمة المرور…';
+ const {tickets}=await send(body);progress.hidden=stop.hidden=false;progress.max=tickets.length;
+ for(const ticket of tickets){
+ if(halted)break;
+ const {status}=await send(new URLSearchParams({action:'apply',csrf:body.get('csrf'),ticket}));
+ stats[status]++;progress.value++;
+ result.textContent='تم الحذف '+stats.delete+' · تثبيت الموعد '+stats.cap+' · تخطّي '+stats.skip;
+ }
+ result.textContent+=halted?' · توقف التنفيذ.':' · انتهى التنفيذ. أعد الفحص.';
+ }catch{result.textContent+=' · توقف التنفيذ. راجع سجل الإدارة وأعد الفحص قبل المحاولة.'}
+ finally{stop.hidden=true}
+ };
+}
+</script>
+{% endblock %}
