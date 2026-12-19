@@ -47,7 +47,11 @@
 <div class="line"><b>{{ p.name }} · {{ '%g'|format(p.price) }} ر.ي</b><span class="pill">{{ modes[mode] }}{{ ' · متوقف' if c and c.paused }}</span></div>
 {% if mode!='manual' %}<small>{{ c.profile }} {% if c.mb %} · {{ c.mb }} ميجابايت{% endif %}</small>{% endif %}
 <div class="stats"><div>يدوي <b>{{ p.manual }}</b></div><div>آلي <b>{{ p.auto }}</b></div><div>مباع <b>{{ p.sold }}</b></div></div>
-{% if p.manual <= (c.low if c else 5) %}<span class="warn">الاحتياطي {{ 'منتهٍ' if not p.manual else 'منخفض' }}</span>{% endif %}
+{% if p.manual <= (c.low if c else 5) %}<span class="warn">الاحتياطي اليدوي {{ 'منتهٍ' if not p.manual else 'منخفض' }}</span>{% endif %}
+{% if mode!='manual' and connected and not c.paused %}
+{% if c.profile in catalog.get(mode,[]) %}<small>الإصدار عند الطلب مفعّل حتى مع صفر كروت جاهزة</small>
+{% else %}<span class="warn">البروفايل غير ظاهر في آخر فحص. راجع الاسم وحدّث الربط.</span>{% endif %}
+{% elif not (p.manual or p.auto) %}<span class="warn">البيع غير متاح حاليًا. راجع طريقة الإصدار والربط.</span>{% endif %}
 {% if p.review %}<span class="warn">للمراجعة {{ p.review }}</span>{% endif %}
 {% if p.pending %}<small>قيد التأكيد {{ p.pending }}</small>{% endif %}
 </summary>
@@ -91,7 +95,7 @@
 <div class="line"><button class="soft" dir="ltr" title="إظهار رقم الكرت" data-code="{{v.mikrotik_username}}" onclick="this.textContent=this.dataset.code">•••• {{v.mikrotik_username[-4:]}}</button>
 {% if u %}<a href="/admin/statement/{{u.id}}">{{u.full_name}} · {{u.phone}}</a>{% endif %}</div>
 <small><a href="/admin/reconcile?vid={{v.id}}">مطابقة الكرت #{{v.id}}</a> · {{v.sold_at or ''}} {% if i %}{{i.profile}}{% endif %}</small>
-{% if v.status=='review' %}<small>موقوف عن البيع. طابق الرقم والبروفايل مع الراوتر قبل أي إجراء.</small>{% endif %}
+{% if v.status=='review' %}{% if reasons.get('issue:'~v.id) %}<p class="warn">{{reasons.get('issue:'~v.id)}}</p>{% endif %}<small>موقوف عن البيع. طابق الرقم والبروفايل مع الراوتر قبل أي إجراء.</small>{% endif %}
 </div>
 {% else %}لا توجد كروت مطابقة.{% endfor %}
 <div class="line">{% if page>1 %}<a href="{{url_for('admin_stock',page=page-1,**filters)}}#records">السابق</a>{% endif %} صفحة {{page}} {% if more %}<a href="{{url_for('admin_stock',page=page+1,**filters)}}#records">التالي</a>{% endif %}</div>
@@ -111,7 +115,12 @@ document.querySelectorAll('.cc form.batch').forEach(form=>{
       const data=new FormData(form);
       data.set('batch',Array.from(crypto.getRandomValues(new Uint8Array(24)),x=>x.toString(16).padStart(2,'0')).join(''));
       const r=await fetch(form.action,{method:'POST',body:data,redirect:'error'});
-      if(!r.ok||!(await r.json()).ok)throw Error();
+      if(!r.ok)throw Error();
+      const result=await r.json();
+      if(!result.ok){
+        status.textContent='توقف الإصدار بعد '+done+' كرت. '+(result.reason||'راجع سجل الباقة قبل إعادة المحاولة.');
+        return;
+      }
       done++;
     }
     status.textContent='أُضيف '+done+' كرت للمخزون. حدّث الصفحة لعرض الرصيد.';

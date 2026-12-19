@@ -225,11 +225,16 @@ class Cards(unittest.TestCase):
                 calls.append((cmd, params))
                 return [{"ret": "*1"}]
 
-            api.rawCmd = lambda *a: (
-                []
-                if not calls
-                else [{".id": "*1", "profile": "VIP", "limit-bytes-total": 5120 * 1024**2}]
-            )
+            def raw(path, *args):
+                if path.endswith("/profile/print"):
+                    return [{"name": "VIP", "owner": "admin"}]
+                if not calls:
+                    return []
+                return [{".id": "*1", "name": 123456789012, "username": 123456789012,
+                         "customer": "admin", "disabled": False, "actual-profile": "VIP",
+                         "profile": "VIP", "limit-bytes-total": 5120 * 1024**2}]
+
+            api.rawCmd = raw
             self.assertTrue(
                 issue(
                     api, dict(mode=mode, profile="VIP", username="123456789012", mb=5120), "admin"

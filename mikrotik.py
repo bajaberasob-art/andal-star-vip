@@ -2,6 +2,7 @@
 
 import ipaddress
 import re
+import secrets
 import socket
 import ssl
 from contextlib import contextmanager
@@ -12,14 +13,38 @@ HOT = "/ip/hotspot/user"
 UM = "/tool/user-manager/user"
 
 
+class IssuanceError(Exception):
+    """Only fixed, non-sensitive messages belong here."""
+
+
+def failure_reason(exc):
+    if isinstance(exc, IssuanceError):
+        return str(exc)
+    if isinstance(exc, ssl.SSLError):
+        return "تعذر توثيق الاتصال المشفر بالراوتر"
+    if isinstance(exc, TimeoutError):
+        return "انتهت مهلة انتظار الراوتر"
+    if isinstance(exc, OSError):
+        return "تعذر الاتصال بالراوتر"
+    message = str(exc).lower()
+    for keys, reason in (
+        (("permission", "not allowed", "not enough rights", "policy"), "رفض الراوتر الصلاحيات. راجع صلاحيات حساب الربط"),
+        (("invalid user", "password", "login failure"), "راجع حساب الربط في الراوتر"),
+        (("already", "duplicate"), "الرقم أو الربط موجود مسبقًا"),
+        (("no such command", "unknown parameter"), "الأمر أو أحد حقوله غير مدعوم في إصدار الراوتر"),
+        (("profile", "no such item", "not found"), "تعذر العثور على الحساب أو البروفايل لدى المالك"),
+        (("database", "disk space"), "راجع تخزين وقاعدة User Manager"),
+    ):
+        if any(k in message for k in keys):
+            return reason
+    return "لم يؤكد الراوتر العملية. راجع سجل الراوتر قبل إعادة الإصدار"
+
+
 def lookup(api, path, field, name):
-    return list(
-        api.rawCmd(
-            path + "/print",
-            "?" + field + "=" + name,
-            "=.proplist=.id," + field + ",disabled,profile,limit-bytes-total",
-        )
-    )
+    fields = ("username,customer,actual-profile,comment" if path == UM
+              else "name,profile,limit-bytes-total")
+    return list(api.rawCmd(path + "/print", "?" + field + "=" + name,
+                           "=.proplist=.id,disabled," + fields))
 
 
 def issue(api, job, customer):
@@ -29,34 +54,54 @@ def issue(api, job, customer):
     profile = job["profile"]
     if not profile or job["mode"] not in ("hotspot", "manager"):
         raise ValueError("invalid package")
-    # A local Hotspot login could shadow a RADIUS login with the same number.
+    job["stage"] = "فحص تكرار الرقم"
     if lookup(api, HOT, "name", number) or lookup(api, UM, "username", number):
-        raise ValueError("duplicate")
+        raise IssuanceError("رقم الكرت موجود مسبقًا")
     if job["mode"] == "hotspot":
         if not 1 <= job["mb"] <= 10000000:
             raise ValueError("invalid quota")
         quota = job["mb"] * 1024**2
-        list(
-            api(
-                HOT + "/add",
-                name=number,
-                password="",
-                profile=profile,
-                **{"limit-bytes-total": quota}
-            )
-        )
+        job["stage"] = "إنشاء حساب Hotspot"
+        list(api(HOT + "/add", name=number, password="", profile=profile,
+                 **{"limit-bytes-total": quota}))
+        job["stage"] = "تأكيد حجم وبروفايل Hotspot"
         rows = lookup(api, HOT, "name", number)
-        return (
-            len(rows) == 1
-            and not rows[0].get("disabled")
-            and str(rows[0].get("profile")) == profile
-            and int(rows[0].get("limit-bytes-total", 0)) == quota
-        )
-    result = list(api(UM + "/add", username=number, password="", customer=customer))
-    uid = result[-1]["ret"]
+        return (len(rows) == 1 and str(rows[0].get("name")) == number
+                and rows[0].get("disabled") is False
+                and str(rows[0].get("profile")) == profile
+                and int(rows[0].get("limit-bytes-total", 0)) == quota)
+
+    job["stage"] = "فحص بروفايل User Manager"
+    profiles = list(api.rawCmd("/tool/user-manager/profile/print", "=.proplist=name,owner",
+                               "?owner=" + customer))
+    if not any(str(p.get("name")) == profile and str(p.get("owner", customer)) == customer
+               for p in profiles):
+        raise IssuanceError("اسم البروفايل غير موجود لدى المالك المحدد. راجع ربط الباقة")
+    job["stage"] = "إنشاء حساب User Manager"
+    marker = "andal-" + secrets.token_hex(10)
+    result = list(api(UM + "/add", username=number, password="", customer=customer, comment=marker))
+    ids = [str(row["ret"]) for row in result if row.get("ret")]
+    job["stage"] = "التحقق من معرّف الحساب الجديد"
+    # Never retry a write. A bare !done requires proof that this is our own account.
+    if len(ids) == 1 and re.fullmatch(r"\*[0-9A-Fa-f]+", ids[0]):
+        uid = ids[0]
+    else:
+        rows = lookup(api, UM, "username", number)
+        if (len(rows) != 1 or rows[0].get("comment") != marker
+                or str(rows[0].get("customer")) != customer
+                or str(rows[0].get("username")) != number or not rows[0].get(".id")):
+            raise IssuanceError("لم يتأكد معرّف الحساب بعد الإضافة")
+        uid = str(rows[0][".id"])
+    job["stage"] = "تفعيل بروفايل User Manager"
     list(api(UM + "/create-and-activate-profile", numbers=uid, customer=customer, profile=profile))
+    job["stage"] = "تأكيد الحساب والبروفايل"
     rows = lookup(api, UM, "username", number)
-    return len(rows) == 1 and rows[0][".id"] == uid and not rows[0].get("disabled")
+    if (len(rows) != 1 or str(rows[0].get(".id")) != uid or str(rows[0].get("username")) != number
+            or str(rows[0].get("customer")) != customer or rows[0].get("disabled") is not False):
+        raise IssuanceError("لم يتأكد وجود حساب واحد مفعّل للمالك المطلوب")
+    if str(rows[0].get("actual-profile", "")) != profile:
+        raise IssuanceError("الحساب موجود لكن الراوتر لم يؤكد البروفايل المطلوب")
+    return True
 
 
 def address(host, port):

@@ -634,7 +634,12 @@ def purchase(package_id):
                                                                                                           
         if not voucher:
             db.session.rollback()
-            flash('تعذّر الإصدار أو سبق تنفيذ الطلب. راجع كروتي قبل المحاولة مجددًا.', 'error')
+            if g.get("order_repeated"):
+                flash('سبق استلام الطلب. راجع كروتي قبل إنشاء طلب آخر.', 'error')
+            elif g.get("issue_id"):
+                flash(f'تعذّر تأكيد الكرت ولا يوجد بديل بالمخزون. لم يُخصم رصيدك. رقم المراجعة #{g.issue_id}', 'error')
+            else:
+                flash('نفد مخزون الباقة والإصدار المباشر غير متاح. لم يُخصم رصيدك.', 'error')
             return redirect('/buy')
 
         user = User.query.filter_by(id=session['user_id']).populate_existing().with_for_update().one()

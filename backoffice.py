@@ -156,6 +156,7 @@ def install(app, db, m):
         return event
 
     app.extensions["andal_audit"] = audit
+    app.extensions["card_audit_model"] = AuditEvent
 
     @app.before_request
     def auth():

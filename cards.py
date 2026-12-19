@@ -4,7 +4,7 @@ import mikrotik
 import router_settings
 import secrets
 import time
-from flask import abort, flash, jsonify, redirect, render_template, request, session
+from flask import g, abort, flash, jsonify, redirect, render_template, request, session
 from sqlalchemy import func, or_
 
 
@@ -104,6 +104,7 @@ def install(app, db, Package, Voucher, User):
     def direct(cfg, token, connection):
         vid = enqueue(cfg, token)
         job = dict(
+            stage="الاتصال بالراوتر",
             mode=cfg.mode,
             mb=cfg.mb,
             profile=cfg.profile,
@@ -111,17 +112,26 @@ def install(app, db, Package, Voucher, User):
         )
         # Persist the unique request before performing any external write.
         db.session.commit()
+        reason = "لم تتطابق بيانات الكرت مع الإعدادات"
         try:
             ok = mikrotik.provision(connection, job)
         except Exception as exc:
-            app.logger.warning("RouterOS issuance requires review: %s", type(exc).__name__)
+            reason = mikrotik.failure_reason(exc)
             ok = False
         current = Voucher.query.filter_by(id=vid).with_for_update().one()
         if current.status != "pending":
             return None
         if not ok:
             current.status = "review"
-            app.extensions["andal_audit"]("تعذر الإصدار", f'كرت #{current.id} · {job["mode"]}')
+            g.issue_error = f'{job["stage"]} · {reason}'
+            g.issue_id = vid
+            app.logger.warning("RouterOS issue #%d package=%d mode=%s: %s",
+                               vid, current.package_id, job["mode"], g.issue_error)
+            app.extensions["andal_audit"](
+                "تعذر الإصدار",
+                f'كرت #{vid} · باقة #{current.package_id} · {job["mode"]} · {job["profile"]} · {g.issue_error}',
+                session.get("user_id"), token=f"issue:{vid}"
+            )
             db.session.commit()
             return None
         return current
@@ -131,6 +141,7 @@ def install(app, db, Package, Voucher, User):
         if len(token) != 48 or not token.isalnum():
             abort(400)
         if db.session.get(Receipt, token) or Issue.query.filter_by(order=token).first():
+            g.order_repeated = True
             return None
         cfg = Supply.query.filter_by(package_id=pid).with_for_update().first()
         v = None
@@ -169,7 +180,7 @@ def install(app, db, Package, Voucher, User):
                 v.status = "available"
                 app.extensions["andal_audit"]("إصدار للمخزون", f"كرت #{v.id} · باقة #{pid}")
                 db.session.commit()
-            return jsonify(ok=bool(v))
+            return jsonify(ok=bool(v), reason=g.get("issue_error", ""))
         profile = request.form.get("profile", "").strip()
         mode = request.form.get("mode")
         mb = request.form.get("mb", type=int) if mode == "hotspot" else 0
@@ -272,8 +283,14 @@ def install(app, db, Package, Voucher, User):
             )
         page = max(request.args.get("page", 1, type=int) or 1, 1)
         rows = query.order_by(Voucher.id.desc()).offset((page - 1) * 30).limit(31).all()
+        review_keys = [f"issue:{v.id}" for v, _, _ in rows if v.status == "review"]
+        audit_model = app.extensions["card_audit_model"]
+        reasons = {e.token: e.detail for e in audit_model.query.filter(
+            audit_model.kind == "تعذر الإصدار", audit_model.token.in_(review_keys)
+        )} if review_keys else {}
         return render_template(
             "admin_stock.html",
+            reasons=reasons,
             packages=packages,
             suggestions=app.extensions["suggestions"](),
             rows=rows[:30],
