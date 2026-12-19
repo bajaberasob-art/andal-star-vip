@@ -191,6 +191,8 @@ def plan(r, info, kind, value):
         and not {"ended", "date"}.intersection(info["flags"])
     ):
         days = info["days"] + n
+        if r.get("profile") == "Andel" and days > 30:
+            raise ReviewError("لا تتجاوز صلاحية Andel ثلاثين يومًا من أول دخول.")
         if days > 3650:
             raise ReviewError("تجاوز مجموع المدة 3650 يومًا.")
         end = info["end"]
