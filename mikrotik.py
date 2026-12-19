@@ -63,6 +63,8 @@ def issue(api, job, customer):
             raise ValueError("invalid quota")
         quota = job["mb"] * 1024**2
         extra = {}
+        if profile == "Andel" and (job.get("hotspot_days") or 0) > 30:
+            raise IssuanceError("عدّل صلاحية باقة Andel إلى 30 يومًا أو أقل قبل الإصدار")
         if job.get("hotspot_days"):
             job["stage"] = "فحص صلاحية الأيام من أول دخول"
             if not expiry.ready(api, profile):

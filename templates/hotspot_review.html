@@ -1,0 +1,83 @@
+{% extends "office.html" %}{% set title="صلاحية كروت Hotspot" %}
+{% block actions %}<a class="btn alt" href="/admin/stock">مركز الكروت</a>{% endblock %}
+{% block content %}
+<style>
+.hs .gridhs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px;margin:14px 0}
+.hs .box{min-width:0;overflow-wrap:anywhere}.hs h2,.hs h3{margin:0 0 10px}
+.hs dl{display:grid;grid-template-columns:auto 1fr;gap:8px}.hs dd{margin:0;text-align:left;direction:ltr}
+.hs dt,.hs small{color:var(--muted)}.hs .flag{display:inline-block;background:var(--sand);color:var(--warning);border-radius:9px;padding:3px 9px;margin:3px}
+.hs [hidden]{display:none!important}.hs .choice{padding:7px 12px;font-size:14px}.hs .choice[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+<div class="hs">
+<p><a class="btn alt" href="/admin/andel-cap">مراجعة سقف ٣٠ يومًا لكروت Andel</a></p>
+<section class="box">
+<form method="post">{{csrf()}}
+<div class="gridhs">
+<label>بروفايل الراوتر<select name="profile" required><option value="">اختر البروفايل</option>{% for p in catalog %}<option {{'selected' if p==profile}}>{{p}}</option>{% endfor %}</select></label>
+<label>رقم الكرت للفحص الفردي<input dir="ltr" inputmode="numeric" autocomplete="off" name="number" maxlength="32" pattern="[0-9]+" placeholder="اتركه فارغًا لفحص البروفايل"></label>
+</div><button>فحص للقراءة فقط</button>
+<a href="/admin/mikrotik">تحديث البروفايلات</a>
+</form>
+</section>
+<p class="note">في الكروت القديمة نحسب موعدًا تقديريًا من التعليق والمدة في البريد. قد يتغيّر التعليق عند التجديد. حد الاتصال يجمع وقت الجلسات، وقد يوقف الكرت قبل الموعد. اختلاف المدتين وحده لا يثبت وجود خطأ.</p>
+{% if ticket %}
+<section class="box"><h2>راجع الإضافة إلى <bdi>{{rows[0].mask}}</bdi></h2>
+<p>{{preview}}</p>
+<p>سيُعدّل هذا الحد وحده. تبقى العدادات والحدود الأخرى كما هي. لا يُخصم مبلغ من محفظة الزبون.</p>
+<form method="post">{{csrf()}}
+{% for field in ['number','profile','kind','value'] %}<input type="hidden" name="{{field}}" value="{{request.form[field]}}">{% endfor %}
+<input type="hidden" name="ticket" value="{{ticket}}">
+<label>كلمة مرور إدارة الموقع<input name="password" type="password" required autocomplete="current-password"></label>
+<button name="action" value="apply">تأكيد التمديد على الراوتر</button> <a href="/admin/hotspot-review">إلغاء</a>
+</form></section>
+{% endif %}
+{% if rows %}
+<h2>{{profile}} · {{rows|length}} كرت</h2>
+<div class="bar"><button class="choice alt" data-filter="all" aria-pressed="true">الكل</button>
+{% for key,label in labels.items() if counts[key] %}<button class="choice alt" data-filter="{{key}}" aria-pressed="false">{{label}} · {{counts[key]}}</button>{% endfor %}</div>
+<small>قد يظهر الكرت في أكثر من فئة. أدخل رقمه الكامل أعلاه لمراجعته منفردًا. الأوقات حسب ساعة الراوتر.</small>
+<div class="gridhs">
+{% for r in rows %}
+<article class="box" data-flags="{{r.flags|join(' ')}}">
+<h3><bdi>{{r.mask}}</bdi> · {{'من أول دخول' if r.managed else 'كرت قديم'}}</h3>
+{% for f in r.flags %}<span class="flag">{{labels[f]}}</span>{% endfor %}
+<dl>
+<dt>المدة المسجلة</dt><dd>{{'%g يوم'|format(r.days) if r.days else 'غير معروفة'}}</dd>
+<dt>البداية المسجلة</dt><dd>{{r.first or 'غير مسجلة'}}</dd>
+<dt>{{'الانتهاء' if r.managed else 'الانتهاء التقديري'}}</dt><dd>{{r.end or '—'}}</dd>
+{% if r.end %}<dt>{{'متبقي الصلاحية' if r.managed else 'المتبقي التقديري'}}</dt><dd>{{duration(r.calendar_left)}}</dd>{% endif %}
+<dt>وقت الاتصال</dt><dd>{{duration(r.used)}}</dd>
+<dt>حد الاتصال</dt><dd>{{duration(r.cap) if r.cap!=0 else 'بلا حد'}}</dd>
+<dt>متبقي الاتصال</dt><dd>{{duration(r.remaining) if r.cap else '—'}}</dd>
+<dt>الرفع والتنزيل</dt><dd>{{size(r.consumed)}}</dd>
+<dt>الحد الإجمالي</dt><dd>{{size(r.amount) if r.amount else 'بلا حد إجمالي'}}</dd>
+<dt>متبقي الإجمالي</dt><dd>{{size([0,r.amount-r.consumed]|max) if r.amount else '—'}}</dd>
+</dl>
+</article>
+{% endfor %}
+</div>
+{% if number and rows|length==1 and not ticket %}
+{% set r=rows[0] %}
+{% if 'off' not in r.flags and 'unknown' not in r.flags and 'byte' not in r.flags and not (r.managed and ('ended' in r.flags or 'date' in r.flags)) %}
+<section class="box"><h2>تمديد كرت واحد</h2>
+{% if not r.managed %}<p>إضافة وقت الاتصال لا تغيّر تاريخ التفعيل أو مدة الذهبي. كل يوم يضيف ٢٤ ساعة استخدام، ويتوقف احتسابه عند الفصل.</p>{% endif %}
+<p>تُضاف الكمية إلى المتبقي. إذا استُنفد الحد تبدأ الإضافة من مقدار الاستخدام الحالي. راجع استحقاق الزبون قبل التأكيد.</p>
+<form method="post">{{csrf()}}<input type="hidden" name="number" value="{{number}}"><input type="hidden" name="profile" value="{{profile}}">
+<div class="gridhs"><label>نوع الإضافة<select required name="kind"><option value="">اختر</option>
+{% if r.managed and not r.cap and 'ended' not in r.flags and 'date' not in r.flags %}<option value="calendar">أيام تقويمية من أول دخول</option>{% elif not r.managed and r.cap %}<option value="uptime">أيام اتصال متراكم</option>{% endif %}
+{% if r.amount>1 %}<option value="gb">جيجابايت</option>{% endif %}</select></label>
+<label>الكمية المضافة<input name="value" inputmode="decimal" maxlength="16" required></label></div>
+<button name="action" value="preview">معاينة قبل التعديل</button>
+</form></section>{% endif %}
+{% endif %}
+{% elif request.method=='POST' %}<p>لا توجد نتائج لعرضها.</p>{% endif %}
+</div>
+<script nonce="{{g.office_nonce}}">
+const filters=document.querySelectorAll('[data-filter]');
+filters.forEach(btn=>btn.onclick=()=>{
+ const f=btn.dataset.filter;
+ filters.forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
+ document.querySelectorAll('[data-flags]').forEach(el=>el.hidden=f!=='all'&&!el.dataset.flags.split(' ').includes(f));
+});
+</script>
+{% endblock %}
