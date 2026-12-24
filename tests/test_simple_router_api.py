@@ -6,6 +6,7 @@ class RouterTests(unittest.TestCase):
     def setUp(self):
         self.cfg = dict(host="router.example.com", port=8728, user="test", password="test", tls=False, customer="")
         self.api = Mock()
+        self.api.rawCmd.return_value = [{"name": "simulated-router"}]
         self.addr = patch.object(mikrotik, "address", return_value="192.0.2.1")
         self.addr.start()
         self.addCleanup(self.addr.stop)
