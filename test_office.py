@@ -262,7 +262,7 @@ class Office(unittest.TestCase):
             self.assertIn("تعذر إكمال القراءة", self.a.get("/admin/reconcile").get_data(as_text=True))
 
     def test_auto_scan_after_saving(self):
-        with patch("mikrotik.profiles", return_value={"hotspot": ["VIP"]}), patch(
+        with patch("mikrotik.test_connection", return_value=True), patch("mikrotik.profiles", return_value={"hotspot": ["VIP"]}), patch(
             "reconciliation.snapshot", return_value=({("hotspot", "VIP")}, {})
         ) as scan:
             self.assertEqual(self.t.settings(compare="on").location, "/admin/reconcile")
