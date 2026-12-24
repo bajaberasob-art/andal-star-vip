@@ -4,6 +4,7 @@ import ipaddress
 import re
 import secrets
 import socket
+import time
 import ssl
 from contextlib import contextmanager
 from functools import partial
@@ -136,15 +137,25 @@ def connect(config):
     if config.get("tls", True):
         context = ssl.create_default_context(cadata=config.get("ca") or None)
         options["ssl_wrapper"] = partial(context.wrap_socket, server_hostname=host)
-    api = librouteros.connect(
-        ip,
-        config["user"],
-        config["password"],
-        port=port,
-        timeout=8,
-        encoding="utf-8",
-        **options,
-    )
+    # Retry only opening a connection, never a card creation command.
+    for attempt in range(3):
+        try:
+            api = librouteros.connect(
+                ip,
+                config["user"],
+                config["password"],
+                port=port,
+                timeout=8,
+                encoding="utf-8",
+                **options,
+            )
+            break
+        except ssl.SSLError:
+            raise
+        except OSError:
+            if attempt == 2:
+                raise
+            time.sleep(0.5 * (attempt + 1))
     try:
         yield api
     finally:
