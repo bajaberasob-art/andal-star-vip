@@ -28,11 +28,11 @@ summary{cursor:pointer}article{overflow-wrap:anywhere}hr{border:0;border-top:1px
 <small>الاتصال يستخدم API العادي دون تشفير أثناء النقل.</small>
 <hr>
 <label>كلمة مرور الأدمن في موقع عندل ستار لتأكيد الإجراء<input type="password" name="admin_password" required autocomplete="off"></label>
-<button name="action" value="test" class="secondary">اختبار الاتصال وجلب البروفايلات</button>
+<button name="action" value="test" class="secondary">اختبار الاتصال فقط</button>
 <label><input style="width:auto" name="compare" type="checkbox"> فحص الكروت القديمة والباقات بعد الحفظ</label>
-<button name="action" value="save">اختبار وحفظ وتفعيل الربط</button>
+<button name="action" value="save">جلب البروفايلات وحفظ الربط</button>
 {% if connected %}<button class="stop" formnovalidate name="action" value="stop">إيقاف الإصدار والاكتفاء بالمخزون</button>{% endif %}
 </form>
 {% for k,items in catalog.items() %}<article><b>{{'User Manager' if k=='manager' else 'Hotspot'}} · {{items|length}}</b><p>{{items|join('، ') or 'لم تظهر بروفايلات لهذا المسار'}}</p></article>{% endfor %}
-<small>الاختبار يقرأ البروفايلات دون إنشاء كرت. للتأكد من صلاحية الإصدار جرّب دفعة من كرت واحد بعد ربط الباقة.</small>
+<small>اختبار الاتصال يقرأ هوية الراوتر فقط دون إنشاء كرت. للتأكد من صلاحية الإصدار جرّب دفعة من كرت واحد بعد ربط الباقة.</small>
 </main></html>
