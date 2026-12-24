@@ -60,7 +60,7 @@ class Cards(unittest.TestCase):
     def settings(self, **kw):
         data = dict(
             host="router.example.org",
-            port=8729,
+            port=8728,
             user="test",
             password="router-test-pass",
             customer="admin",
@@ -71,7 +71,7 @@ class Cards(unittest.TestCase):
         return self.admin.post("https://localhost/admin/mikrotik", data={**data, **kw})
 
     def enable(self):
-        with patch("mikrotik.profiles", return_value={"manager": ["VIP"], "hotspot": ["VIP"]}):
+        with patch("mikrotik.test_connection", return_value=True), patch("mikrotik.profiles", return_value={"manager": ["VIP"], "hotspot": ["VIP"]}):
             self.assertEqual(self.settings().location, "/admin/stock")
 
     def buy(self):
@@ -183,9 +183,10 @@ class Cards(unittest.TestCase):
         self.verify(1)
 
     def test_probe_only(self):
-        with patch("mikrotik.profiles", return_value={"hotspot": ["demo"]}):
+        with patch("mikrotik.test_connection", return_value=True), patch("mikrotik.profiles") as profiles:
             result = self.settings(action="test")
-            self.assertIn(b"demo", result.data)
+            profiles.assert_not_called()
+            self.assertEqual(result.status_code, 200)
             self.assertNotIn(b"router-test-pass", result.data)
         with patch("mikrotik.provision") as issue:
             self.buy()
@@ -205,7 +206,7 @@ class Cards(unittest.TestCase):
             "librouteros.connect"
         ) as connect:
             api = connect.return_value
-            api.rawCmd.side_effect = [[{"name": "local"}], [{"name": "radius"}]]
+            api.rawCmd.side_effect = [[{"name": "local"}], [{"name": "radius", "owner": "admin"}]]
             result = mikrotik.profiles(
                 dict(
                     host="test.example", user="tester", password="fake", port=8729, customer="admin"
