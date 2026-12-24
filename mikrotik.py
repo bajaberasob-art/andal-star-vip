@@ -133,7 +133,7 @@ def connect(config):
     host, port = config["host"], config["port"]
     ip = address(host, port)
     options = {}
-    if config.get("tls", "tls" not in config):
+    if config.get("tls", True):
         context = ssl.create_default_context(cadata=config.get("ca") or None)
         options["ssl_wrapper"] = partial(context.wrap_socket, server_hostname=host)
     api = librouteros.connect(
@@ -153,19 +153,28 @@ def connect(config):
 
 def profiles(config):
     with connect(config) as api:
-        result = {}
-        for mode, path in (
-            ("hotspot", HOT + "/profile"),
-            ("manager", "/tool/user-manager/profile"),
-        ):
-            fields = ["=.proplist=name"]
-            if mode == "manager":
-                fields.append("?owner=" + config["customer"])
-            rows = api.rawCmd(path + "/print", *fields)
-            result[mode] = sorted({str(row["name"]) for row in rows if row.get("name")})
+        result = {"hotspot": [], "manager": []}
+        rows = api.rawCmd(HOT + "/profile/print", "=.proplist=name")
+        result["hotspot"] = sorted({str(row["name"]) for row in rows if row.get("name")})
+        try:
+            rows = list(api.rawCmd("/tool/user-manager/profile/print", "=.proplist=name,owner"))
+        except Exception:
+            if config.get("customer"):
+                raise
+            return result
+        owners = {str(row["owner"]) for row in rows if row.get("owner")}
+        customer = config.get("customer")
+        if not customer and len(owners) == 1:
+            customer = config["customer"] = next(iter(owners))
+        if not customer and len(owners) > 1:
+            raise IssuanceError("يوجد أكثر من مالك للبروفايلات. حدد المالك في الخيارات الإضافية")
+        result["manager"] = sorted({str(row["name"]) for row in rows
+                                    if row.get("name") and customer and str(row.get("owner")) == customer})
         return result
 
 
 def provision(config, job):
     with connect(config) as api:
-        return issue(api, job, config["customer"])
+        if job["mode"] == "manager" and not config.get("customer"):
+            raise IssuanceError("لم يتم تحديد مالك User Manager")
+        return issue(api, job, config.get("customer", ""))
