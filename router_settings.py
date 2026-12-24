@@ -133,37 +133,15 @@ def setup(app, db, User):
             return redirect(request.path)
         if action not in {"test", "save"}:
             abort(400)
-        cfg = {k: form.get(k, "").strip() for k in ("host", "user", "customer", "ca")}
-        try:
-            cfg["ca"] = read_ca(cfg["ca"], request.files.get("ca_file"))
-        except (ValueError, x509.ExtensionNotFound, x509.DuplicateExtension):
-            flash("ملف CA غير صالح. ارفع شهادة AndalCA العامة وحدها، لا شهادة الخادم أو المفتاح الخاص.", "error")
-            return redirect(request.path)
+        cfg = {k: form.get(k, "").strip() for k in ("host", "user", "customer")}
+        cfg["tls"] = False
+        cfg["ca"] = ""
         cfg["port"] = form.get("port", type=int)
         cfg["password"] = form.get("password", "")
-        if (
-            not cfg["password"]
-            and previous
-            and all(previous[k] == cfg[k] for k in ("host", "port", "user", "ca"))
-        ):
+        if not cfg["password"] and previous and all(previous.get(k) == cfg[k] for k in ("host", "port", "user")):
             cfg["password"] = previous["password"]
-        if (
-            not cfg["port"]
-            or not 1 <= cfg["port"] <= 65535
-            or not cfg["password"]
-            or not cfg["host"]
-            or not cfg["user"]
-            or not cfg["customer"]
-            or len(cfg["ca"]) > 16384
-            or (
-                cfg["ca"]
-                and (
-                    "PRIVATE KEY" in cfg["ca"]
-                    or not cfg["ca"].startswith("-----BEGIN CERTIFICATE-----")
-                )
-            )
-        ):
-            flash("راجع الحقول. أدخل كلمة مرور الراوتر عند تغيير عنوانه أو حسابه أو شهادته.", "error")
+        if not cfg["port"] or not 1 <= cfg["port"] <= 65535 or not all(cfg[k] for k in ("host", "user", "password")):
+            flash("راجع عنوان الراوتر والمنفذ واسم المستخدم وكلمة المرور.", "error")
             return redirect(request.path)
         try:
             catalog = mikrotik.profiles(cfg)
@@ -171,11 +149,8 @@ def setup(app, db, User):
             flash(tls_message(exc, bool(cfg["ca"])), "error")
         except (OSError, ValueError):
             flash("تعذر الوصول. تحقق من العنوان العام والمنفذ والسماح لاتصال الاستضافة.", "error")
-        except Exception:
-            flash(
-                "تعذر تسجيل الدخول أو قراءة البروفايلات. تحقق من الصلاحيات وUser Manager 6.",
-                "error",
-            )
+        except Exception as exc:
+            flash(mikrotik.failure_reason(exc), "error")
         else:
             if action == "save":
                 row = row or RouterSettings(id=1)
