@@ -1,4 +1,4 @@
-"""Direct RouterOS 6 API-SSL connection for the web application."""
+"""Direct RouterOS 6 API connection for the web application."""
 
 import ipaddress
 import re
@@ -132,15 +132,18 @@ def address(host, port):
 def connect(config):
     host, port = config["host"], config["port"]
     ip = address(host, port)
-    context = ssl.create_default_context(cadata=config.get("ca") or None)
+    options = {}
+    if config.get("tls", "tls" not in config):
+        context = ssl.create_default_context(cadata=config.get("ca") or None)
+        options["ssl_wrapper"] = partial(context.wrap_socket, server_hostname=host)
     api = librouteros.connect(
         ip,
         config["user"],
         config["password"],
         port=port,
-        timeout=3,
+        timeout=8,
         encoding="utf-8",
-        ssl_wrapper=partial(context.wrap_socket, server_hostname=host),
+        **options,
     )
     try:
         yield api
