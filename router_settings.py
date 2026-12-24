@@ -144,7 +144,15 @@ def setup(app, db, User):
             flash("راجع عنوان الراوتر والمنفذ واسم المستخدم وكلمة المرور.", "error")
             return redirect(request.path)
         try:
-            catalog = mikrotik.profiles(cfg)
+            mikrotik.test_connection(cfg)
+            if action == "test":
+                flash("نجح الاتصال وتسجيل الدخول دون فحص البروفايلات.", "success")
+                return render_template("mikrotik.html", values={k: v for k, v in cfg.items() if k != "password"}, **summary())
+            try:
+                catalog = mikrotik.profiles(cfg)
+            except Exception as exc:
+                flash("نجح الاتصال لكن تعذر جلب البروفايلات: " + mikrotik.failure_reason(exc), "error")
+                return render_template("mikrotik.html", values={k: v for k, v in cfg.items() if k != "password"}, **summary())
         except ssl.SSLError as exc:
             flash(tls_message(exc, bool(cfg["ca"])), "error")
         except (OSError, ValueError):
