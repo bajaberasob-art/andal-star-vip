@@ -151,6 +151,12 @@ def connect(config):
         api.close()
 
 
+def test_connection(config):
+    with connect(config) as api:
+        list(api.rawCmd("/system/identity/print", "=.proplist=name"))
+    return True
+
+
 def profiles(config):
     with connect(config) as api:
         result = {"hotspot": [], "manager": []}
