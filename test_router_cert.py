@@ -27,26 +27,11 @@ class RouterCertificateTests(unittest.TestCase):
         self.assertEqual(read_ca(pem.replace("\n", " "), None), pem)
         self.assertTrue(ssl.create_default_context(cadata=pem).get_ca_certs())
 
-    def test_invalid_ca_never_connects(self):
+    def test_plain_api_ignores_legacy_certificate_fields(self):
         t = test_cards.Cards()
         t.setUp()
-        with patch("mikrotik.profiles") as probe:
-            for value in (b"invalid", b"-----BEGIN PRIVATE KEY-----",
-                          certificate(False).public_bytes(serialization.Encoding.PEM)):
-                t.settings(ca_file=(io.BytesIO(value), "wrong.crt"))
-            probe.assert_not_called()
-
-    def test_upload_and_diagnostics(self):
-        t = test_cards.Cards()
-        t.setUp()
-        ca = certificate(True)
-        with patch("mikrotik.profiles") as probe:
-            for code in (20, 62, 10):
-                error = ssl.SSLCertVerificationError("secret details")
-                error.verify_code = code
-                probe.side_effect = error
-                response = t.settings(ca_file=(io.BytesIO(ca.public_bytes(serialization.Encoding.DER)), "ca.crt"))
-                self.assertEqual(probe.call_args.args[0]["ca"], ca.public_bytes(serialization.Encoding.PEM).decode())
-                self.assertIn(f"TLS {code}".encode(), response.data)
-                for value in [b"secret details", b"router-test-pass", b"site-test-pass"]:
-                    self.assertNotIn(value, response.data)
+        with patch("mikrotik.test_connection", return_value=True) as connection, patch("mikrotik.profiles", return_value={"hotspot": ["VIP"], "manager": ["VIP"]}) as probe:
+            response = t.settings(ca_file=(io.BytesIO(b"obsolete"), "old.crt"))
+            self.assertEqual(response.location, "/admin/stock")
+            self.assertFalse(connection.call_args.args[0]["tls"])
+            self.assertEqual(probe.call_args.args[0]["ca"], "")
