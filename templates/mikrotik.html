@@ -17,20 +17,19 @@ summary{cursor:pointer}article{overflow-wrap:anywhere}hr{border:0;border-top:1px
 {% for kind,message in get_flashed_messages(with_categories=true) %}<article class="{{kind}}" role="status">{{message}}</article>{% endfor %}
 <form method="post" enctype="multipart/form-data" autocomplete="off">
 <input type="hidden" name="csrf" value="{{card_csrf()}}">
-<label>عنوان IP العام أو اسم IP Cloud<input name="host" required maxlength="253" placeholder="router.example.com" value="{{values.host or ''}}"></label>
-<label>منفذ API-SSL<input type="number" name="port" min="1" max="65535" required value="{{values.port or 8729}}"></label>
+<label>عنوان IP أو اسم IP Cloud<input name="host" required maxlength="253" placeholder="router.example.com" value="{{values.host or ''}}"></label>
+<label>منفذ API<input type="number" name="port" min="1" max="65535" required value="{{values.port if values.tls is defined and not values.tls else 8728}}"></label>
 <label>اسم مستخدم الراوتر المخصص للموقع<input name="user" required value="{{values.user or ''}}"></label>
 <label>كلمة مرور الراوتر<input type="password" name="password" autocomplete="new-password"></label>
-<small>اتركها فارغة إذا كانت محفوظة ولم يتغير عنوان الاتصال أو الحساب أو الشهادة.</small>
-<label>مالك البروفايلات في User Manager<input name="customer" required value="{{values.customer or 'admin'}}"></label>
-<details open><summary>شهادة جهة الإصدار CA</summary>
-<label>ارفع شهادة CA العامة من هاتفك<input type="file" name="ca_file" accept=".crt,.cer,.pem"></label>
-<small>للشهادة الخاصة اختر ملف cert_export_AndalCA.crt أو الصق نصه أدناه. الملف له الأولوية. لا ترفع مفتاحًا خاصًا. اترك الحقلين فارغين عند استخدام شهادة موثوقة عامة.</small>
-<label>الصق شهادة CA العامة بصيغة PEM فقط<textarea rows="5" maxlength="16384" name="ca">{{values.ca or ''}}</textarea></label></details>
+<small>اتركها فارغة إذا كانت محفوظة ولم يتغير عنوان الاتصال أو الحساب.</small>
+<details><summary>خيارات إضافية</summary>
+<label>مالك البروفايلات في User Manager (اختياري)<input name="customer" value="{{values.customer or ''}}" placeholder="اكتشاف تلقائي"></label>
+</details>
+<small>الاتصال يستخدم API العادي دون تشفير أثناء النقل.</small>
 <hr>
 <label>كلمة مرور الأدمن في موقع عندل ستار لتأكيد الإجراء<input type="password" name="admin_password" required autocomplete="off"></label>
 <button name="action" value="test" class="secondary">اختبار الاتصال وجلب البروفايلات</button>
-<label><input style="width:auto" name="compare" type="checkbox" checked> فحص الكروت القديمة والباقات بعد الحفظ</label>
+<label><input style="width:auto" name="compare" type="checkbox"> فحص الكروت القديمة والباقات بعد الحفظ</label>
 <button name="action" value="save">اختبار وحفظ وتفعيل الربط</button>
 {% if connected %}<button class="stop" formnovalidate name="action" value="stop">إيقاف الإصدار والاكتفاء بالمخزون</button>{% endif %}
 </form>
