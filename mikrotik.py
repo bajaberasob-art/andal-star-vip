@@ -1,9 +1,10 @@
-"""Direct RouterOS 6 API-SSL connection for the web application."""
+"""Direct RouterOS 6 API connection for the web application."""
 
 import ipaddress
 import re
 import secrets
 import socket
+import time
 import ssl
 from contextlib import contextmanager
 from functools import partial
@@ -132,37 +133,65 @@ def address(host, port):
 def connect(config):
     host, port = config["host"], config["port"]
     ip = address(host, port)
-    context = ssl.create_default_context(cadata=config.get("ca") or None)
-    api = librouteros.connect(
-        ip,
-        config["user"],
-        config["password"],
-        port=port,
-        timeout=3,
-        encoding="utf-8",
-        ssl_wrapper=partial(context.wrap_socket, server_hostname=host),
-    )
+    options = {}
+    if config.get("tls", True):
+        context = ssl.create_default_context(cadata=config.get("ca") or None)
+        options["ssl_wrapper"] = partial(context.wrap_socket, server_hostname=host)
+    # Retry only opening a connection, never a card creation command.
+    for attempt in range(3):
+        try:
+            api = librouteros.connect(
+                ip,
+                config["user"],
+                config["password"],
+                port=port,
+                timeout=8,
+                encoding="utf-8",
+                **options,
+            )
+            break
+        except ssl.SSLError:
+            raise
+        except OSError:
+            if attempt == 2:
+                raise
+            time.sleep(0.5 * (attempt + 1))
     try:
         yield api
     finally:
         api.close()
 
 
+def test_connection(config):
+    with connect(config) as api:
+        list(api.rawCmd("/system/identity/print", "=.proplist=name"))
+    return True
+
+
 def profiles(config):
     with connect(config) as api:
-        result = {}
-        for mode, path in (
-            ("hotspot", HOT + "/profile"),
-            ("manager", "/tool/user-manager/profile"),
-        ):
-            fields = ["=.proplist=name"]
-            if mode == "manager":
-                fields.append("?owner=" + config["customer"])
-            rows = api.rawCmd(path + "/print", *fields)
-            result[mode] = sorted({str(row["name"]) for row in rows if row.get("name")})
+        result = {"hotspot": [], "manager": []}
+        rows = api.rawCmd(HOT + "/profile/print", "=.proplist=name")
+        result["hotspot"] = sorted({str(row["name"]) for row in rows if row.get("name")})
+        try:
+            rows = list(api.rawCmd("/tool/user-manager/profile/print", "=.proplist=name,owner"))
+        except Exception:
+            if config.get("customer"):
+                raise
+            return result
+        owners = {str(row["owner"]) for row in rows if row.get("owner")}
+        customer = config.get("customer")
+        if not customer and len(owners) == 1:
+            customer = config["customer"] = next(iter(owners))
+        if not customer and len(owners) > 1:
+            raise IssuanceError("يوجد أكثر من مالك للبروفايلات. حدد المالك في الخيارات الإضافية")
+        result["manager"] = sorted({str(row["name"]) for row in rows
+                                    if row.get("name") and customer and str(row.get("owner")) == customer})
         return result
 
 
 def provision(config, job):
     with connect(config) as api:
-        return issue(api, job, config["customer"])
+        if job["mode"] == "manager" and not config.get("customer"):
+            raise IssuanceError("لم يتم تحديد مالك User Manager")
+        return issue(api, job, config.get("customer", ""))
